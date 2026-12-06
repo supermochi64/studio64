@@ -70,24 +70,33 @@ export class RomExport {
     const e = this.engine;
     const to = level.vanilla ? { level: level.level, area } : { custom: level.id, area };
     const key = level.vanilla ? `${level.level}:${area}` : `c:${level.id}${area > 1 ? `:${area}` : ''}`;
-    this.state.worldFlow.goArea(to);
-    const t0 = performance.now();
-    let asked = t0;
-    while (performance.now() - t0 < 90000) { // (a busy computer can take a while)
-      await sleep(150);
-      let m = null;
-      try { m = e.state().mario; } catch { /* loading */ }
-      if (m && !e.inIntro && e.areaKey() === key) {
-        await sleep(1200); // the area's objects spawn and settle
-        return true;
+    // (only a load counts: the area the player is in already has the right key before it reloads,
+    // and its set-up calls would go unrecorded)
+    let loads = 0;
+    const onArea = () => { loads++; };
+    e.on('area', onArea);
+    try {
+      this.state.worldFlow.goArea(to);
+      const t0 = performance.now();
+      let asked = t0;
+      while (performance.now() - t0 < 90000) { // (a busy computer can take a while)
+        await sleep(150);
+        let m = null;
+        try { m = e.state().mario; } catch { /* loading */ }
+        if (loads && m && !e.inIntro && e.areaKey() === key) {
+          await sleep(1200); // the area's objects spawn and settle
+          return true;
+        }
+        // the game refuses a warp while one of its own is under way: ask again
+        if (performance.now() - asked > 6000 && (e.areaKey() !== key || !loads)) {
+          asked = performance.now();
+          this.state.worldFlow.goArea(to);
+        }
       }
-      // the game refuses a warp while one of its own is under way: ask again
-      if (performance.now() - asked > 6000 && e.areaKey() !== key) {
-        asked = performance.now();
-        this.state.worldFlow.goArea(to);
-      }
+      return false;
+    } finally {
+      e.off('area', onArea);
     }
-    return false;
   }
 
   // Records the set-up calls the page makes (spec: name -> parameter kinds, from the server), until
