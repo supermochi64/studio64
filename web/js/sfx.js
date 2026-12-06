@@ -5,13 +5,30 @@
 export const WAVES = ['square', 'sawtooth', 'triangle', 'sine', 'noise'];
 
 // Playing a project sound directly (not a game-sound replacement): object triggers, ambient.
-// `slot` is the sound's permanent id (server/projects.js saveSound). SOUND_BANK_CUSTOM.
+// `slot` is the sound's permanent id (server/projects.js saveSound). SOUND_BANK_CUSTOM; bit 24 marks
+// an ambient loop (played again only once it ended: engine audio.c studio_sfx_hook).
 const CUSTOM_SOUND_BANK = 0xf;
-export function customSoundBits(slot) {
-  return ((CUSTOM_SOUND_BANK << 28) | ((slot & 0xff) << 16) | (0x80 << 8) | (8 << 4) | 1) >>> 0;
+export const CUSTOM_SOUND_LOOP = 0x01000000;
+export function customSoundBits(slot, { loop = false } = {}) {
+  return ((CUSTOM_SOUND_BANK << 28) | (loop ? CUSTOM_SOUND_LOOP : 0) | ((slot & 0xff) << 16) | (0x80 << 8) | (8 << 4) | 1) >>> 0;
 }
-export function isCustomSoundBits(bits) { return (((bits >>> 0) >>> 28) & 0xf) === CUSTOM_SOUND_BANK; }
+export function isCustomSoundBits(bits) { return typeof bits === 'number' && (((bits >>> 0) >>> 28) & 0xf) === CUSTOM_SOUND_BANK; }
 export function customSoundSlot(bits) { return ((bits >>> 0) >>> 16) & 0xff; }
+
+// The project sounds a ROM export needs: the slots its recorded set-up calls play directly (an
+// area's ambient sound, custom enemies' trigger sounds). calls: [[name, ...args]] (romexport.js).
+const ACTOR_SOUNDS = [14, 16, 18, 20]; // engine actor.c A_SND_*_HI (each followed by its _LO)
+export function customSoundRefs(calls) {
+  const slots = new Set();
+  const add = (bits) => { if (isCustomSoundBits(bits >>> 0)) slots.add(customSoundSlot(bits)); };
+  for (const c of calls || []) {
+    if (c[0] === 'studio_env_ambient') add(Number(c[1]) >>> 0);
+    else if (c[0] === 'studio_actor_set' && Array.isArray(c[2])) {
+      for (const i of ACTOR_SOUNDS) add((((c[2][i] | 0) & 0xffff) << 16 | ((c[2][i + 1] | 0) & 0xffff)) >>> 0);
+    }
+  }
+  return slots;
+}
 
 const base = { wave: 'square', duty: 0.5, freq: 440, freqEnd: 440, attack: 0, sustain: 0.08, decay: 0.2,
   vibrato: 0, vibratoSpeed: 8, jump: 1, jumpAt: 0.5, filter: 1, volume: 0.8 };
@@ -80,7 +97,7 @@ export function mutateSynth(p) {
 
 // Plays project sounds (synth or recorded) with Web Audio.
 export class SfxPlayer {
-  constructor() { this.cache = new Map(); this.ctx = null; this.lastPlay = new Map(); }
+  constructor() { this.cache = new Map(); this.ctx = null; this.lastPlay = new Map(); this.playing = new Map(); }
 
   context() {
     if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -107,13 +124,18 @@ export class SfxPlayer {
     return buf;
   }
 
-  // distance: how far from the camera the game played it (0 = here)
-  async play(sound, distance = 0) {
+  // distance: how far from the camera the game played it (0 = here); loop: an ambient sound the
+  // game asks for every frame, started again only once the last one ended (back to back)
+  async play(sound, distance = 0, { loop = false } = {}) {
     if (!sound) return;
+    if (loop && this.playing.has(sound.id)) return;
     // sounds the game repeats every frame (footsteps, loops) start at most every 120 ms
     const now = performance.now();
     if (now - (this.lastPlay.get(sound.id) || 0) < 120) return;
     this.lastPlay.set(sound.id, now);
+    const mark = {};
+    if (loop) this.playing.set(sound.id, mark); // (held while a file sound is still decoding)
+    const done = () => { if (this.playing.get(sound.id) === mark) this.playing.delete(sound.id); };
     try {
       const ctx = this.context();
       const src = ctx.createBufferSource();
@@ -121,8 +143,10 @@ export class SfxPlayer {
       const gain = ctx.createGain();
       gain.gain.value = (sound.volume ?? 1) * Math.max(0.08, Math.min(1, 1 - distance / 4000));
       src.connect(gain).connect(ctx.destination);
+      if (loop) src.onended = done;
       src.start();
     } catch (err) {
+      done();
       console.warn('sound failed', err);
     }
   }

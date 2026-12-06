@@ -44,6 +44,7 @@ void s64_page_studioWarp(s32 src, s32 level, s32 area, s32 node, s32 exitCourse)
 void s64_page_studioUnlocked(u32 uid);
 void s64_page_studioKey(s32 key, u32 uid);
 void s64_page_studioSfx(s32 id, f32 distance);
+void s64_page_studioCustomSound(s32 slot, f32 distance, s32 loop);
 void s64_page_studioVehicleEvent(const char *name, u32 uid, s32 value);
 void s64_page_studioKatanaEvent(const char *kind, u32 uid, s32 value);
 void *s64_level_malloc(u32 size);

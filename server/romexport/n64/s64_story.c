@@ -914,6 +914,13 @@ void s64_page_studioSfx(s32 id, f32 distance) {
     (void) distance;
 }
 
+// (the project's own sounds: s64_sfx.c plays them in the ROM)
+void s64_page_studioCustomSound(s32 slot, f32 distance, s32 loop) {
+    (void) slot;
+    (void) distance;
+    (void) loop;
+}
+
 // interaction.c: Mario collects a star
 void s64_story_star(struct Object *o) {
     fire(4, (s32) o->unused2, 0, 0);

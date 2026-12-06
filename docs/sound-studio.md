@@ -95,6 +95,13 @@ to. Pick one and **Replace** it with one of yours, or use **Use instead of a gam
 your sound. From then on your sound plays everywhere the game uses that one: every coin, every
 jump. The list on the left shows which game sounds you replaced.
 
+**Your sounds on their own.** A custom enemy's sounds (sees Mario, gets hit, defeated, attacks:
+the *Sounds* part of the object builder) and an area's **Ambient sound** (World tab) can also be
+one of your own sounds: they are listed under *My sounds* above the game's. An ambient sound of
+yours plays over and over, each time the last one ended. Both work in the exported ROM too: they
+share its room for 16 sounds with the game sounds you replaced; ones past that stay silent there,
+and the export says which.
+
 **Mario's sounds.** Pick *Mario* in the list's menu: every sound of Mario, grouped: his voice
 (jumps, punches & lifts, hurt, tired & sleepy, lines, the two lines the game never plays),
 footsteps, jumps & landings and slides on each kind of ground (grass, stone, snow, sand, wood,
@@ -120,6 +127,11 @@ project and works in the exported ROM.
 
 ## How it works
 
+- A sound of yours played on its own has sound bits of its own: bank `0xF` (the game's sounds use
+  0-9), its *slot* (a number the server gives each sound once) as the sound id, and bit 24 for an
+  ambient loop (`customSoundBits` in `web/js/sfx.js`). The engine's sound hook sends those to the
+  page (`studio_sfx_hook`); in an exported ROM they are entries of the replaced-sound table
+  (`server/romexport/rom.js`, `n64/s64_sfx.c`), and one that is not there stays silent.
 - Songs are encoded to the game's own sequence format (`.m64`) in the browser (`web/js/music.js`)
   and installed into two sequence slots that Studio 64 does not otherwise use: one for level
   music, one for previews (`engine/src/studio/audio.c`).

@@ -2,7 +2,7 @@
 // the hack's levels and sends what the engine shows there (studio_romdump), then has the server
 // build the ROM and its BPS patch. The player ends up back where they were.
 import { STUDIO_LEVEL } from './worldflow.js';
-import { renderSynth } from './sfx.js';
+import { renderSynth, customSoundRefs } from './sfx.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -47,12 +47,20 @@ export class RomExport {
     }
   }
 
-  // The game sounds the project replaced, as the ROM plays them: 16-bit mono at 16 kHz
-  async sendSounds(onStep) {
+  // The game sounds the project replaced, and its own sounds the areas play directly (ambient,
+  // custom enemies: customSoundRefs of the recorded calls), as the ROM plays them: 16-bit mono at 16 kHz
+  async sendSounds(onStep, areas = []) {
     const audio = this.state.audio || {};
     const overrides = audio.overrides || [];
-    if (!overrides.length) return;
+    const slots = customSoundRefs(areas.flatMap((a) => a.calls || []));
+    if (!overrides.length && !slots.size) return;
     onStep({ text: 'Reading your sound effects', progress: 0.9 });
+    for (const slot of slots) {
+      const sound = (audio.sounds || []).find((x) => x.slot === slot);
+      let pcm = null;
+      try { pcm = sound && await soundPcm(sound); } catch (err) { console.warn('ROM export: a sound could not be read', err); }
+      if (pcm) await api(`/api/projects/${this.state.projectId}/rom/sound?slot=${slot}`, { method: 'PUT', body: pcm, headers: { 'content-type': 'application/octet-stream' } });
+    }
     for (const [i, o] of overrides.entries()) {
       const sound = (audio.sounds || []).find((x) => x.id === o.sound);
       if (!sound) continue;
@@ -191,7 +199,7 @@ export class RomExport {
       else if (back.level) await this.visit({ vanilla: true, level: back.level }, back.area || 1);
     }
 
-    await this.sendSounds(onStep);
+    await this.sendSounds(onStep, areas);
     onStep({ text: 'Building the ROM and the patch', progress: 0.92 });
     const result = await api(`/api/projects/${this.state.projectId}/rom/build`, { method: 'POST', body: JSON.stringify({ title }) });
     onStep({ text: 'Done', progress: 1 });

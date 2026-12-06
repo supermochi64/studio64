@@ -1,4 +1,5 @@
-// The project's sound effects in the ROM (the game sounds it replaced: audio.overrides). The export
+// The project's sound effects in the ROM (the game sounds it replaced: audio.overrides, and its own
+// sounds that custom enemies and ambient settings play: bank SOUND_BANK_CUSTOM). The export
 // puts each one in the ROM as an N64 sample (VADPCM, vadpcm.js) with a short sequence that plays it
 // once; when the game asks for a replaced sound (play_sound), that sequence plays on the jingles'
 // player instead, its instrument built here: the sound bank Studio 64 adds to the game (0x27) is
@@ -17,6 +18,10 @@
 #define SFX_SLOT 0x20  // the ending's music: what plays a sound
 #define MAX_SFX 16
 #define REPEAT_GAP 4   // frames: a sound the game asks for every frame (footsteps) starts at most this often
+#ifndef SOUND_BANK_CUSTOM
+#define SOUND_BANK_CUSTOM 0xF // (audio_defines.h here) the project's own sounds: web/js/sfx.js customSoundBits
+#endif
+#define CUSTOM_LOOP 0x01000000 // (web/js/sfx.js CUSTOM_SOUND_LOOP) an ambient sound: again once it ended
 
 extern struct CtlEntry *gCtlEntries;
 extern void dma_read(u8 *dest, u8 *srcStart, u8 *srcEnd);
@@ -95,10 +100,13 @@ void s64_sfx_init(void) {
 
 // external.c, play_sound: TRUE when the project plays its own sound instead
 s32 s64_sfx_hook(s32 soundBits, f32 *pos) {
-    u32 key;
+    u32 key, gap;
     s32 i;
+    // the project's own sounds are never the game's: one the ROM lacks stays silent (the game's
+    // player has 10 banks; bank 0xF would read past them)
+    s32 custom = (((u32) soundBits & SOUNDARGS_MASK_BANK) >> SOUNDARGS_SHIFT_BANK) == SOUND_BANK_CUSTOM;
     if (sCount == 0) {
-        return studio_voice_hook(soundBits, pos);
+        return custom ? TRUE : studio_voice_hook(soundBits, pos);
     }
     // (the same sound under another id is the same sound: Mario's random jump voices, ...)
     key = studio_sfx_canon((u32) soundBits);
@@ -106,7 +114,11 @@ s32 s64_sfx_hook(s32 soundBits, f32 *pos) {
         if (studio_sfx_canon(sSfx[i].key) != key) {
             continue;
         }
-        if (gGlobalTimer - sLastPlayed[i] >= REPEAT_GAP) {
+        gap = REPEAT_GAP;
+        if (custom && ((u32) soundBits & CUSTOM_LOOP) && sSfx[i].tuning > 0) {
+            gap = (u32) ((f32) sSfx[i].samples / (sSfx[i].tuning * 32000.0f) * 30.0f) + 1;
+        }
+        if (sLastPlayed[i] == 0 || gGlobalTimer - sLastPlayed[i] >= gap) {
             sLastPlayed[i] = gGlobalTimer;
             if (s64_seq_install(SFX_SLOT, sSfx[i].seqRom, sSfx[i].seqLen, SFX_BANK) >= 0) {
                 seq_player_play_sequence(SEQ_PLAYER_ENV, SFX_SLOT, 0);
@@ -122,5 +134,5 @@ s32 s64_sfx_hook(s32 soundBits, f32 *pos) {
         }
         return TRUE;
     }
-    return studio_voice_hook(soundBits, pos); // (Mario's beta voice, when the hack has it on)
+    return custom ? TRUE : studio_voice_hook(soundBits, pos); // (Mario's beta voice, when the hack has it on)
 }

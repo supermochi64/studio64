@@ -346,16 +346,18 @@ s32 studio_sfx_hook(s32 bits, f32 *pos) {
     s32 i;
     u32 key;
     u32 ubits = (u32) bits;
-    // One of the project's own sounds, never the game's: skip the override table.
+    // One of the project's own sounds, never the game's: skip the override table. Bit 24 (a play
+    // flag the game never reads for this bank): an ambient loop, played again only once it ended.
     if (((ubits & SOUNDARGS_MASK_BANK) >> SOUNDARGS_SHIFT_BANK) == SOUND_BANK_CUSTOM) {
         s32 slot = (s32) ((ubits & SOUNDARGS_MASK_SOUNDID) >> SOUNDARGS_SHIFT_SOUNDID);
+        s32 loop = (ubits >> 24) & 1;
         f32 dist = 0;
         if (pos != NULL && pos != gDefaultSoundArgs) {
             dist = sqrtf(pos[0] * pos[0] + pos[1] * pos[1] + pos[2] * pos[2]);
         }
         EM_ASM({
-            if (Module.studioCustomSound) Module.studioCustomSound($0, $1);
-        }, slot, dist);
+            if (Module.studioCustomSound) Module.studioCustomSound($0, $1, $2);
+        }, slot, dist, loop);
         return TRUE;
     }
     if (sSfxCount == 0) {

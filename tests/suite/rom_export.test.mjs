@@ -33,6 +33,15 @@ await suite('ROM export', async (t) => {
     await studio64.studio.handle('mario_lighting', { preset: 'beta' });
     studio64.soundUI.setBeta(true);
   });
+  // one of the project's own sounds as the start area's ambient sound (#17): it goes into the ROM's
+  // sound table under its own bits (bank 0xF), where s64_sfx.c plays it
+  await s.page.click('#sound-btn');
+  await s.page.waitForFunction(() => studio64.soundUI.banks?.length, null, { timeout: 15000 });
+  const soundId = await s.eval(() => studio64.soundUI.newSound('coin').id);
+  await s.until((id) => Number.isInteger(studio64.audio.sounds.find((x) => x.id === id)?.slot), soundId, 8000);
+  const slot = await s.eval((id) => studio64.audio.sounds.find((x) => x.id === id).slot, soundId);
+  await s.eval(() => studio64.soundUI.close());
+  await s.eval((n) => studio64.worldFlow.setEnv({ ambient: `custom:${n}` }), slot);
   await s.wait(800);
   await s.eval(() => studio64.hub.romModal());
   await s.page.waitForSelector('#rx-go');
@@ -69,6 +78,10 @@ await suite('ROM export', async (t) => {
   t.eq('the ROM has Mario\'s look for every part and the light\'s direction', rom.readUInt32BE(0x01000E00) >>> 0, (0x7f | (beta.dir ? 0x80000000 : 0)) >>> 0);
   t.eq('the ROM has the beta skin light (amb, dif)', [rom.readInt16BE(0x01000E08 + 4 * 8 + 4), rom.readInt16BE(0x01000E08 + 4 * 8 + 6)], [beta.parts[4].amb, beta.parts[4].dif]);
   t.eq('the ROM has the green cap', [rom.readUIntBE(0x01000E08 + 6 * 8, 3), rom[0x01000E08 + 6 * 8 + 3]], [0x00c040, 1]);
+  // the sound table (s64_sfx.c: 96 bytes per sound, its key first)
+  const sfxAt = rom.readUInt32BE(0x01000DF0), sfxN = rom.readUInt32BE(0x01000DF4);
+  const keys = sfxAt ? [...Array(sfxN)].map((_, i) => rom.readUInt32BE(sfxAt + i * 96) >>> 0) : [];
+  t.check('the ambient sound of the project\'s own is in the ROM\'s sound table', keys.includes((0xF0000000 | (slot << 16)) >>> 0), { slot, keys: keys.map((k) => k.toString(16)) });
   fs.writeFileSync(path.join(ROOT, 'tests', 'out', 'rom_export.z64'), rom); // (for emulator checks)
   t.check('the patch is a fraction of the ROM', bps.length < rom.length / 2, bps.length);
 });

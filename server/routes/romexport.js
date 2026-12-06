@@ -118,12 +118,14 @@ export default (ctx) => ({
     }
 
     // a replaced game sound as the browser rendered it: 16-bit mono at 16 kHz
+    // (?index=i: the i-th replaced game sound; ?slot=n: the project's own sound n, sfx.js customSoundBits)
     if (what === 'sound' && req.method === 'PUT') {
-      const index = Number(url.searchParams.get('index'));
+      const custom = url.searchParams.has('slot');
+      const index = Number(url.searchParams.get(custom ? 'slot' : 'index'));
       if (!Number.isInteger(index) || index < 0 || index > 255) { ctx.json(res, 400, { error: 'bad sound' }); return true; }
       const buf = await readRaw(req, 4 * MB);
       fs.mkdirSync(path.join(dir, 'sounds'), { recursive: true });
-      fs.writeFileSync(path.join(dir, 'sounds', `${index}.pcm`), buf);
+      fs.writeFileSync(path.join(dir, 'sounds', `${custom ? 'c' : ''}${index}.pcm`), buf);
       ctx.json(res, 200, { ok: true });
       return true;
     }
@@ -151,7 +153,7 @@ export default (ctx) => ({
       const objects = new Map();
       try { for (const f of fs.readdirSync(path.join(dir, 'objects'))) objects.set(Number(f.replace('.bin', '')) >>> 0, fs.readFileSync(path.join(dir, 'objects', f))); } catch { /* none */ }
       const sounds = new Map();
-      try { for (const f of fs.readdirSync(path.join(dir, 'sounds'))) sounds.set(Number(f.replace('.pcm', '')), fs.readFileSync(path.join(dir, 'sounds', f))); } catch { /* none */ }
+      try { for (const f of fs.readdirSync(path.join(dir, 'sounds'))) { const n = f.replace('.pcm', ''); sounds.set(n[0] === 'c' ? n : Number(n), fs.readFileSync(path.join(dir, 'sounds', f))); } } catch { /* none */ }
       try {
         const title = String(body.title || project.name || 'Studio 64 hack');
         const { rom, report } = buildRom(k, project, dumps, { title, calls, objects, sounds });

@@ -20,10 +20,14 @@ function file(id) {
 }
 
 // A sound's permanent id, used in a bits value baked elsewhere (web/js/sfx.js customSoundBits).
-// Given out once, never reused, even across deletions.
+// Given out once, not reused across deletions while there are new ones left: the bits carry 8 bits
+// of it (0..255), so after 256 sounds a free one (of a deleted sound) is used again.
 function allocateSlot(audio) {
   if (!Number.isInteger(audio.nextSlot)) audio.nextSlot = 0;
-  return audio.nextSlot++;
+  if (audio.nextSlot < 256) return audio.nextSlot++;
+  const used = new Set((audio.sounds || []).map((s) => s.slot));
+  for (let i = 0; i < 256; i++) if (!used.has(i)) return i;
+  return null; // 256 sounds at once: this one can't be played directly (still fine as a replacement)
 }
 
 // Backfills slot/nextSlot for data saved before they existed.

@@ -173,9 +173,9 @@ function boot() {
     const s = o && h.audio.sounds.find((x) => x.id === o.sound);
     if (s) sfx.play(s, dist);
   };
-  engine.onCustomSound = (slot, dist) => {
+  engine.onCustomSound = (slot, dist, loop) => {
     const s = h.audio?.sounds?.find((x) => x.slot === slot);
-    if (s) sfx.play(s, dist);
+    if (s) sfx.play(s, dist, { loop });
   };
   engine.on('ready', () => {
     syncStars();

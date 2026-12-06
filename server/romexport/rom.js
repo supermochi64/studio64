@@ -20,6 +20,7 @@ import { encodeSong, replacements } from '../../web/js/music.js';
 import { MARIO_PARTS, lightTable } from '../../web/js/mario_look.js';
 import { OVERLAYS } from './overlays.js';
 import { designBook, encode } from './vadpcm.js';
+import { customSoundBits, customSoundRefs } from '../../web/js/sfx.js';
 
 export const COURSE_SLOTS = ['bob', 'wf', 'jrb', 'ccm', 'bbh', 'hmc', 'lll', 'ssl', 'ddd', 'sl', 'wdw', 'ttm', 'thi', 'ttc', 'rr'];
 const HUB_SLOT = 'castle_grounds';
@@ -658,6 +659,18 @@ export function buildRom(kit, project, dumps, { title, calls = new Map(), object
     const book = designBook(pcm);
     sfx.push({ key: (o.bits & 0xF0FF0000) >>> 0, data: encode(pcm, book), seq: sfxSequence(sfx.length, pcm.length / SFX_RATE), samples: pcm.length, book });
   });
+  // the project's own sounds that areas play directly (ambient, custom enemies): in the same table,
+  // under their own bits (bank 0xF, sfx.js customSoundBits); s64_sfx.c keeps one it lacks silent
+  const customSlots = new Set([...calls.values()].flatMap((list) => [...customSoundRefs(list)]));
+  for (const slot of [...customSlots].sort((a, b) => a - b)) {
+    const label = (project.audio?.sounds || []).find((x) => x.slot === slot)?.name || 'One of your sounds';
+    const pcmBuf = sounds.get(`c${slot}`);
+    if (!pcmBuf || pcmBuf.length < 32) { issues.push({ level: 'Sounds', name: label, why: 'its sound was not read for the export: it stays silent' }); continue; }
+    if (sfx.length >= MAX_SFX) { issues.push({ level: 'Sounds', name: label, why: `a ROM has room for ${MAX_SFX} sounds of your own: it stays silent` }); continue; }
+    const pcm = new Int16Array(pcmBuf.buffer.slice(pcmBuf.byteOffset, pcmBuf.byteOffset + (pcmBuf.length & ~1)));
+    const book = designBook(pcm);
+    sfx.push({ key: (customSoundBits(slot) & 0xF0FF0000) >>> 0, data: encode(pcm, book), seq: sfxSequence(sfx.length, pcm.length / SFX_RATE), samples: pcm.length, book });
+  }
   let sfxAt = 0;
   if (sfx.length) {
     sfxAt = romAt;

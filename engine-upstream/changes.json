@@ -347,15 +347,15 @@
    ]
   },
   "include/audio_defines.h": {
-   "sha256": "beff397686eb68ef59185f193cade4aa85b1c2d3c512d74176cdc756029511be",
+   "sha256": "3a72b6aac937b802db1f7742238a907750fad9ebde0bfb95c4527fbc9153513c",
    "hunks": [
     [
      23,
      0,
      [
       "// Studio 64: bank 0xF is unused by the game (every SOUND_ARG_LOAD here is 0-9); reserved for the",
-      "// project's own sounds (studio_sfx_hook, web/js/sfx.js customSoundBits). Silent in an exported",
-      "// ROM (EM_ASM is a no-op there).",
+      "// project's own sounds (studio_sfx_hook, web/js/sfx.js customSoundBits; an exported ROM carries",
+      "// them in its replaced-sound table, server/romexport/rom.js).",
       "#define SOUND_BANK_CUSTOM 0xF",
       ""
      ]
