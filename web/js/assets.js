@@ -859,12 +859,17 @@ function registerAssetRpcs(A) {
     const glb = partsToGLB(parts, name || 'Model');
     const scene = await importModel([new File([glb], 'generated.glb', { type: 'model/gltf-binary' })]);
     const buildOpts = (scale) => ({ scale, rotate: [0, 0, 0], zUp: false, origin: 'bottom', texMax: 64, texFormat: 'rgba16' });
-    let scale = 1;
-    if (height > 0) {
-      const natural = await buildPackage(scene, buildOpts(1));
-      const naturalHeight = natural.bounds.max[1] - natural.bounds.min[1];
-      if (naturalHeight > 1e-6) scale = height / naturalHeight;
+    // the mesh is in metres: 1 m = 100 game units, as the import dialog does for a .glb (Mario is
+    // ~1.6 m). Measured from the raw positions: a package built at scale 1 rounds a 0.2 m model's
+    // vertices to whole game units, i.e. to nothing.
+    let lo = Infinity, hi = -Infinity, rawMax = 0;
+    for (const p of parts) for (let i = 0; i < p.positions.length; i++) {
+      const v = p.positions[i];
+      rawMax = Math.max(rawMax, Math.abs(v));
+      if (i % 3 === 1) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
     }
+    let scale = height > 0 && hi - lo > 1e-6 ? height / (hi - lo) : 100;
+    if (rawMax * scale > 30000) scale = 30000 / rawMax; // the game allows 64000 across
     const pkg = await buildPackage(scene, buildOpts(scale));
     const materials = defaultMaterialMeta(pkg);
     const bytes = await encodePackage(pkg);

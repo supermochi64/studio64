@@ -18,6 +18,12 @@ await suite('create_model (AI-authored mesh -> real model)', async (t) => {
   }), [positions, indices]);
   t.must('model created with an id', !!created?.id, created);
   t.check('triangle count matches the mesh', created.tris === 6, created);
+  // metres -> game units like a dropped .glb: the 0.2 m pyramid is ~20 units tall, not 0.2
+  t.check('metres become game units (0.2 m = 20 units)', Math.abs(created.size?.[1] - 20) <= 1, created.size);
+  const tall = await s.eval(([pos, idx]) => studio64.studio.handle('asset_generate', {
+    name: 'Tall Pyramid', height: 160, parts: [{ positions: pos, indices: idx }],
+  }), [positions, indices]);
+  t.check('height sets the size in game units', Math.abs(tall.size?.[1] - 160) <= 1, tall.size);
 
   const list = await s.eval(() => studio64.studio.handle('asset_list', {}));
   t.check('shows up in list_assets', list.models.some((m) => m.id === created.id), list.models.map((m) => m.id));
