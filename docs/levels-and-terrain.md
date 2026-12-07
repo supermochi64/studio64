@@ -39,6 +39,8 @@ from, with walkable paths, a landmark built from blocks, trees, wildlife and a f
 - **Canyon**
 - **Flat grass**: an open field to build on
 - **Sky islands**
+- **Empty platform**: one checkered platform in the sky and nothing else, to build everything
+  yourself (also a landscape for a hack *from scratch*)
 - **Tokyo** (only when it was imported from a Shoggoth World checkout): the whole night city of
   Shoggoth World, with its neon, Japanese signs, traffic, train, people, yokai, sky and music, as
   one level to play or keep building on. See [Tokyo template](tokyo-template.md).

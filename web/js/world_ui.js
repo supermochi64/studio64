@@ -53,7 +53,7 @@ const AREA_TEMPLATES = [
   { id: 'house', label: 'Small house', sub: 'Wooden cabin inside' },
   { id: 'cave', label: 'Cave', sub: 'Dark rock, fog and a drone' },
   { id: 'void', label: 'Empty', sub: 'One platform in the sky' },
-  ...Object.entries(TEMPLATES).map(([id, t]) => ({ id, label: t.label, sub: 'Outdoor level', level: true })),
+  ...Object.entries(TEMPLATES).filter(([id]) => id !== 'void').map(([id, t]) => ({ id, label: t.label, sub: 'Outdoor level', level: true })),
 ];
 
 export class WorldUI {
@@ -211,7 +211,7 @@ export class WorldUI {
     m.classList.add('wd-modal');
     m.innerHTML = `<h2>New area</h2><p>An area is a separate space of this level: the inside of a building, a cave, a secret room. Doors, pipes and warp zones connect it.</p>
       <div class="field"><input type="text" id="wd-area-name" value="Area ${this.flow.areasOf(levelId).length + 1}" maxlength="60"></div>
-      <div class="wd-tpl-grid">${AREA_TEMPLATES.map((t, i) => `<button class="wd-tpl${i === 0 ? ' active' : ''}" data-t="${t.id}">${t.level && templatePicture(t.id) ? `<img alt="" src="${templatePicture(t.id)}">` : `<div class="wd-tpl-ic">${icon(t.id === 'cave' ? 'mountain' : t.id === 'void' ? 'globe' : 'cube')}</div>`}<b>${esc(t.label)}</b><span>${esc(t.sub)}</span></button>`).join('')}</div>
+      <div class="wd-tpl-grid">${AREA_TEMPLATES.map((t, i) => `<button class="wd-tpl${i === 0 ? ' active' : ''}" data-t="${t.id}">${templatePicture(t.id) ? `<img alt="" src="${templatePicture(t.id)}">` : `<div class="wd-tpl-ic">${icon(t.id === 'cave' ? 'mountain' : t.id === 'void' ? 'globe' : 'cube')}</div>`}<b>${esc(t.label)}</b><span>${esc(t.sub)}</span></button>`).join('')}</div>
       <label class="wd-check"><input type="checkbox" id="wd-area-door" checked> Add a door here that leads into it</label>
       <div class="actions"><button class="btn" id="wd-area-no">Cancel</button><button class="btn primary" id="wd-area-ok">Create area</button></div>`;
     back.hidden = false;

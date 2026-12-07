@@ -173,7 +173,11 @@ export class LevelsUI {
       this.rebuild = true;
     }
     this.close();
-    if (target.custom) e.warpFast(e.studioLevel, 0, target.custom);
+    // a custom hub has no star select screen (as when stars and deaths return there): a hack made
+    // from scratch opens in its first level right away
+    const hub = this.getFlow()?.flow?.().hub;
+    const isHub = !!target.custom && hub?.custom === target.custom && (hub.area || 1) === 1;
+    if (target.custom) e.warpFast(e.studioLevel, 0, target.custom, !isHub);
     else e.warpFast(target.num, 0);
     this.toast(`Going to ${target.name}`, 'door');
   }

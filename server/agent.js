@@ -344,8 +344,8 @@ export class Agent {
         return { summary: `Went to ${lvl.name}`, result: text({ ok: true, level: lvl.name, note: 'Mario is there now (after the level\'s star screen).' }) };
       }), opts),
 
-      tool('create_level', 'Create a brand-new custom level and go there. Templates are finished-looking bases with paths, a landmark, trees and wildlife: island (beach, pier, peak with a trail), meadow (hill with lookout, pond, stream with bridge), mountain (spiral trail to a snowy summit), desert (pyramid, ruins, oasis), snow (ice slide, frozen lake, cabin), lava (islands, bridges, volcano), canyon (river gorge, two bridges), flat (empty grass), sky (floating islands, no ground). Then reshape with terrain and add to it with build, spawn and add_star; the objects of the template are ordinary edits you can move or remove.', {
-        name: z.string(), template: z.enum(['island', 'meadow', 'mountain', 'desert', 'snow', 'lava', 'canyon', 'flat', 'sky']).optional(),
+      tool('create_level', 'Create a brand-new custom level and go there. Templates are finished-looking bases with paths, a landmark, trees and wildlife: island (beach, pier, peak with a trail), meadow (hill with lookout, pond, stream with bridge), mountain (spiral trail to a snowy summit), desert (pyramid, ruins, oasis), snow (ice slide, frozen lake, cabin), lava (islands, bridges, volcano), canyon (river gorge, two bridges), flat (empty grass), sky (floating islands, no ground), void (one checkered platform in the sky and nothing else). Then reshape with terrain and add to it with build, spawn and add_star; the objects of the template are ordinary edits you can move or remove.', {
+        name: z.string(), template: z.enum(['island', 'meadow', 'mountain', 'desert', 'snow', 'lava', 'canyon', 'flat', 'sky', 'void']).optional(),
       }, card('create_level', (a) => `Creating “${a.name}”`, async (a) => {
         const area = await rpc('make_level_area', { template: a.template || 'meadow' });
         const id = projects.newId();

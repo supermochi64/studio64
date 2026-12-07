@@ -100,7 +100,7 @@ save (and a fresh save starts with the doors as built).
 - **Hub**: stars (course complete), deaths, falling off and **Exit Course** return here, in
   front of the door, pipe or painting Mario left through (return points 0xE0 star / 0xE1 death /
   0xE2 exit are placed when the hub loads). A custom hub pauses like the castle (with the
-  custom levels' pages) and has no star select screen. With your own start and hub, the hack
+  custom levels' pages) and has no star select screen (also when the level launcher jumps there). With your own start and hub, the hack
   never visits the castle.
 - **Original levels** (`hideOriginals`): hacks made *from scratch* start with their first level as
   start and hub and hide the original levels from the level launcher (Ctrl+K), the warp

@@ -539,7 +539,7 @@ export class Setup {
       { tool: 'make_thumbs.mjs', label: 'objects', need: want.some((e) => !have('', `${e.id.replace(/:/g, '__')}.webp`)), weight: 0.68 },
       { tool: 'make_thumbs.mjs', args: ['--blocks'], label: 'blocks', need: !have('blocks', 'terrain.webp'), weight: 0.02 },
       { tool: 'make_level_thumbs.mjs', label: 'levels', need: (fs.existsSync(path.join(thumbs, 'levels')) ? fs.readdirSync(path.join(thumbs, 'levels')).length : 0) < levels, weight: 0.17 },
-      { tool: 'make_template_thumbs.mjs', label: 'level templates', need: !have('templates', 'island.jpg'), weight: 0.1 },
+      { tool: 'make_template_thumbs.mjs', label: 'level templates', need: !have('templates', 'void.jpg'), weight: 0.1 },
       { tool: 'make_hub_thumbs.mjs', label: 'home screen', need: !have('hub', 'castle.jpg'), weight: 0.03 },
     ];
     if (!jobs.some((j) => j.need)) return 'All pictures are there';

@@ -7,7 +7,7 @@ import path from 'node:path';
 const BASE = process.env.BASE || (process.env.STUDIO_URL || 'http://127.0.0.1:8064');
 const OUT = path.resolve('web/thumbs/templates');
 fs.mkdirSync(OUT, { recursive: true });
-const ids = process.argv.slice(2).length ? process.argv.slice(2) : ['island', 'meadow', 'mountain', 'desert', 'snow', 'lava', 'canyon', 'flat', 'sky'];
+const ids = process.argv.slice(2).length ? process.argv.slice(2) : ['island', 'meadow', 'mountain', 'desert', 'snow', 'lava', 'canyon', 'flat', 'sky', 'void'];
 
 const browser = await launchBrowser({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const proj = await (await fetch(BASE + '/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ level: 9 }) })).json();

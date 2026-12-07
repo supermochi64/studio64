@@ -14,6 +14,7 @@ export const TEMPLATES = {
   canyon: { label: 'Canyon', sky: 5, music: 6 },
   flat: { label: 'Flat grass', sky: 0, music: 3 },
   sky: { label: 'Sky islands', sky: 8, music: 9 },
+  void: { label: 'Empty platform', sky: 8, music: 4 }, // (also a sub-area template: worldflow.js makeAreaTemplate)
 };
 
 const smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -547,6 +548,12 @@ const BUILD = {
     b.obj('triplet_butterfly', 250, 250, { y: 0 });
     return { terrain: null, settings: { sky: tpl.sky, music: tpl.music, water: { on: false, height: 0 } }, spawn: { x: 0, y: 300, z: 300, yaw: NORTH }, blocks: b.blocks, objects: b.objects };
   },
+};
+
+// One checkered platform in the sky, nothing else: a blank start for building everything yourself.
+BUILD.void = (b, tpl) => {
+  b.block({ top: 'checker', sx: 1000, sy: 60, sz: 1000 }, 0, -60, 0, 0, 'Platform');
+  return { terrain: null, settings: { sky: tpl.sky, music: tpl.music, water: { on: false, height: 0 } }, spawn: { x: 0, y: 150, z: 0, yaw: 0 }, blocks: b.blocks, objects: [] };
 };
 
 // Build a template: { terrain | null, settings, spawn, blocks, objects }.

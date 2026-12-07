@@ -12,7 +12,9 @@ Open it with the **Studio 64** logo (top left), *All projects* in the ⋯ menu, 
 It also opens by itself when there is no project to continue.
 
 - **Start a new hack**: *Castle* (the original game to remix, starting in the castle grounds),
-  *From scratch* (a hack without the castle: pick a landscape for its first level; it is where the
+  *From scratch* (a hack without the castle: pick a landscape for its first level, or *Empty
+  platform* for one platform in the sky to build on; the hack opens there right away, without a
+  star select screen; it is where the
   hack starts and its hub, which stars, deaths and *Exit course* lead back to, and the original
   levels are hidden from the level launcher and the warp pickers: *World → Show the original
   levels* brings them back), and the **sample hacks** (finished examples to play and take apart). **Showcase**
