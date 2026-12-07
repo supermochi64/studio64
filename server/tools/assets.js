@@ -106,5 +106,11 @@ export default ({ tool, z, card, rpc: rpc20, commit, text, where, opts, agent })
     skin: z.number().optional(), clothes: z.number().optional(), hands: z.number().optional(),
     direction: z.number().optional(),
   }, card('set_mario_lighting', (a) => (a.preset ? `Giving Mario ${a.preset} lighting` : 'Relighting Mario'), async (a) => ({ summary: 'Mario relit', result: text(await rpc('mario_lighting', a)) })), opts),
+
+  tool('set_object_lighting', 'How the game\'s objects are lit (enemies, NPCs, items, platforms; not Mario: set_mario_lighting), for the whole project (also in the exported ROM): preset game (the normal look), beta (the harsh pre-release shading, light from the side), soft (flat) or sun (follow each area\'s sun from set_environment light); and/or style game (each model\'s own light direction) / beta (from the side) / sun, and shadow 0-100 (how dark their shadow side is: 50 = the game\'s, 100 black, lower flatter).', {
+    preset: z.enum(['game', 'beta', 'soft', 'sun']).optional(),
+    style: z.enum(['game', 'beta', 'sun']).optional(),
+    shadow: z.number().optional(),
+  }, card('set_object_lighting', (a) => (a.preset ? `Giving objects ${a.preset} lighting` : 'Relighting objects'), async (a) => ({ summary: 'Objects relit', result: text(await rpc('object_lighting', a)) })), opts),
 ];
 };

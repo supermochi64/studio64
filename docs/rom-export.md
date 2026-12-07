@@ -63,12 +63,16 @@ mode, water and the height where falling kills.
 Studio 64's own features work in the ROM too:
 
 - **Story**: talking characters, dialogs with answers, events, conditions, cutscenes with their
-  camera, captions and fades, objects that appear and disappear, rewards.
+  camera, captions and fades, objects that appear and disappear, rewards. The triggers *Mario
+  dies*, *falls out of the level* and *goes through a door* and the action *Change the hub* too:
+  stars, deaths and *Exit course* then return to the new hub (without its star select screen),
+  out of the door or arrival point the event named.
 - **Keys and locks**: keys to pick up, doors that need a key, a number of stars, or the story.
-- **Saving**: what the story has done, the keys Mario holds and the doors he opened are kept in
-  the save file with the stars. Like in Studio 64, the game saves by itself when they change.
+- **Saving**: what the story has done, the keys Mario holds, the doors he opened and the hub an
+  event moved to are kept in the save file with the stars. Like in Studio 64, the game saves by itself when they change.
 - **Blocks of every shape** (boxes, ramps, stairs and their corners, pillars, spheres, sculpted
-  terrain patches) as part of the level, drawn and solid as in Studio 64.
+  terrain patches) as part of the level, drawn and solid as in Studio 64: pillars with their
+  number of sides, textures repeated at their size or stretched.
 - **Custom objects and enemies** built from behavior blocks, and moving blocks and models.
 - **Roads, fences and plants** from Roads & Nature, solid where they are in Studio 64. The game's
   own trees stay real trees that Mario can climb.
@@ -79,7 +83,8 @@ Studio 64's own features work in the ROM too:
   spin jump, ground pound jump...), the HUD.
 - **Your songs** from the sound studio, for an area or played by the story, and **game sounds you
   replaced** with your own (up to 16; the ROM plays them as N64 samples, 16 kHz, at most 3 seconds).
-- **Mario's colours and lighting** (Assets → Mario), and **beta sounds** (Mario's unused voice
+- **Mario's colours and lighting** (Assets → Mario), **the lighting of the game's objects**
+  (Assets → Lighting, also the area's sun), and **beta sounds** (Mario's unused voice
   clips, sound studio → Sound effects).
 - **Cars and races** (with their HUD), **Shotgun Mario**, **Katana Mario**, and **Tokyo** with its
   city life: traffic, the train, pedestrians, oni.
@@ -97,7 +102,9 @@ The dialog lists everything it had to leave out, with the reason. Right now that
 - An object that needs an enemy bank the level doesn't load. The N64 loads one bank of each kind
   per level, and the dialog says which object wanted which.
 - A story with very many events, objects and number variables can be too big for the save file
-  (52 bytes per file). The dialog says so; what doesn't fit starts over when the game is turned off.
+  (52 bytes per file: 1 bit per flag, 16 per counter, 2 per event, 5 per object it shows or hides,
+  and, only when the story has *Change the hub* actions, enough bits for the number of hubs they
+  name: 1 bit for one hub, 2 for two or three, 3 for up to seven). The dialog says so; what doesn't fit starts over when the game is turned off.
 
 ## Limits
 
@@ -111,6 +118,8 @@ The dialog lists everything it had to leave out, with the reason. Right now that
 - Big areas get simpler collision than what they show: within 8 units of the ground you see. It
   keeps the N64's memory and Mario's movement fast.
 - On the N64 the fog covers the level itself; objects in it stay clear, as in the original game.
+  With the *Pitch black* lighting preset the level fades into the dark, but enemies, coins and
+  other objects further away stay visible.
 - A very big level takes a lot of the N64's memory. Tokyo, the biggest sample, fits with its
   traffic and pedestrians.
 
@@ -125,7 +134,9 @@ base ROM with what they need to move in memory, loaded by a level that uses them
 
 The info block (`s64_hack.h`, written by `rom.js`) also carries Mario's look (0xE00: which parts
 have their own, the light's direction, per part colour, amb and dif; `s64_mario.c` applies it with
-the engine's own `mario_look.c` once Mario is in a level) and the beta-sounds flag (`flags` bit 1:
+the engine's own `mario_look.c` once Mario is in a level), the objects' lighting (0xE40: style,
+direction, amb, dif; `s64_mario.c` sets it with the engine's `object_light.c`, which builds its
+table of the objects' light groups again at every area load) and the beta-sounds flag (`flags` bit 1:
 `audio.c studio_voice_beta`).
 
 Every export then only adds data after it: each level becomes one block with its level script,

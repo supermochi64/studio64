@@ -31,6 +31,7 @@ await suite('ROM export', async (t) => {
   await s.eval(async () => {
     await studio64.studio.handle('mario_colors', { colors: { cap: '#00c040' } });
     await studio64.studio.handle('mario_lighting', { preset: 'beta' });
+    await studio64.studio.handle('object_lighting', { preset: 'beta' }); // and the game's objects (#15)
     studio64.soundUI.setBeta(true);
   });
   // one of the project's own sounds as the start area's ambient sound (#17): it goes into the ROM's
@@ -42,6 +43,15 @@ await suite('ROM export', async (t) => {
   const slot = await s.eval((id) => studio64.audio.sounds.find((x) => x.id === id).slot, soundId);
   await s.eval(() => studio64.soundUI.close());
   await s.eval((n) => studio64.worldFlow.setEnv({ ambient: `custom:${n}` }), slot);
+  // a hub-changing event (#15): Mario dies -> the second level is the hub, a door trigger
+  const hubLevel = await s.eval(() => {
+    const lv = studio64.levels.find((l) => l.name === 'Painted Peaks') || studio64.levels[1];
+    const ui = studio64.storyUI;
+    ui.newEvent({ name: 'New hub', trigger: { type: 'death' }, actions: [{ type: 'change_hub', level: `c:${lv.id}` }] });
+    ui.newEvent({ name: 'Any door', repeat: 'always', trigger: { type: 'door', via: 'any' }, actions: [{ type: 'change_hub' }] });
+    ui.flush();
+    return lv.name;
+  });
   await s.wait(800);
   await s.eval(() => studio64.hub.romModal());
   await s.page.waitForSelector('#rx-go');
@@ -77,11 +87,21 @@ await suite('ROM export', async (t) => {
   t.eq('the ROM has the beta voice on', rom.readUInt16BE(0x0100000A) & 2, 2);
   t.eq('the ROM has Mario\'s look for every part and the light\'s direction', rom.readUInt32BE(0x01000E00) >>> 0, (0x7f | (beta.dir ? 0x80000000 : 0)) >>> 0);
   t.eq('the ROM has the beta skin light (amb, dif)', [rom.readInt16BE(0x01000E08 + 4 * 8 + 4), rom.readInt16BE(0x01000E08 + 4 * 8 + 6)], [beta.parts[4].amb, beta.parts[4].dif]);
+  const { OBJECT_LIGHT_PRESETS, objectLightTable } = await import('../../web/js/object_light.js');
+  const objBeta = objectLightTable(OBJECT_LIGHT_PRESETS.beta.light);
+  t.eq('the ROM has the objects\' beta lighting (0xE40: style, direction, amb, dif)', [rom[0x01000E40], rom.readInt8(0x01000E41), rom.readInt8(0x01000E42), rom.readInt8(0x01000E43), rom.readInt16BE(0x01000E44), rom.readInt16BE(0x01000E46)], [2, ...objBeta.dir, objBeta.amb, objBeta.dif]);
   t.eq('the ROM has the green cap', [rom.readUIntBE(0x01000E08 + 6 * 8, 3), rom[0x01000E08 + 6 * 8 + 3]], [0x00c040, 1]);
   // the sound table (s64_sfx.c: 96 bytes per sound, its key first)
   const sfxAt = rom.readUInt32BE(0x01000DF0), sfxN = rom.readUInt32BE(0x01000DF4);
   const keys = sfxAt ? [...Array(sfxN)].map((_, i) => rom.readUInt32BE(sfxAt + i * 96) >>> 0) : [];
   t.check('the ambient sound of the project\'s own is in the ROM\'s sound table', keys.includes((0xF0000000 | (slot << 16)) >>> 0), { slot, keys: keys.map((k) => k.toString(16)) });
+  // the story block (s64_story.c): its hubs section names the second level, area 1, its start (0x0A)
+  const storyAt = rom.readUInt32BE(0x01000DE0);
+  t.eq('the story is in the ROM', storyAt ? rom.toString('latin1', storyAt, storyAt + 4) : '', 'S64S');
+  const hubN = rom.readUInt32BE(storyAt + 8 + 9 * 8), hubAt = storyAt + rom.readUInt32BE(storyAt + 12 + 9 * 8);
+  t.check(`"Change the hub" to ${hubLevel} is in the ROM's hub table`, hubN === 1 && rom.readUInt32BE(hubAt + 4) === 1 && rom.readUInt32BE(hubAt + 8) === 0x0A && rom.readUInt32BE(hubAt) > 0, { hubN, hub: hubN ? [rom.readUInt32BE(hubAt), rom.readUInt32BE(hubAt + 4), rom.readUInt32BE(hubAt + 8)] : null });
+  const issues = await s.page.$$eval('.rx-issues li', (els) => els.map((e) => e.textContent)).catch(() => []);
+  t.check('nothing of the hub events is left out', !issues.some((x) => /hub|trigger \((death|door)\)/i.test(x)), issues);
   fs.writeFileSync(path.join(ROOT, 'tests', 'out', 'rom_export.z64'), rom); // (for emulator checks)
   t.check('the patch is a fraction of the ROM', bps.length < rom.length / 2, bps.length);
 });

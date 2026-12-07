@@ -105,6 +105,24 @@ saved in the project and go into the [exported ROM](rom-export.md). The finished
 traces of the harsher look: two unused light groups in Mario's model (skin and hair) have a
 quarter of the colour as their shadow side instead of half (harshness 75 here).
 
+## Lighting (the game's objects)
+
+The **Lighting** tab sets how the game's own objects are lit: enemies, characters, items, doors,
+platforms. Everything but Mario, who has his own lighting in the Mario tab. It is one
+setting for the whole hack (like Mario's look), so every level looks of a piece; *the area's sun*
+makes it follow each area's own sun.
+
+| Control | |
+|---|---|
+| Shadows | How dark the side away from the light gets. 50 is the game's shading; higher is harsher (black at 100, the lit side a little brighter), lower is flatter. The same scale as Mario's sliders, applied to each model's own colours. |
+| Light from | **Each object's own** (the game's: from the upper right of the camera), **From the side** (the beta's light, the same as Mario's Beta), **The area's sun** (World → Light: the sun's direction stays put in the world as the camera turns, its colour tints the lit side, the area's ambient sets the shadow side). |
+
+Presets: **Game** (exactly the game's), **Beta** (the 1995-96 pre-release look: dark shadow
+sides, light from the side), **Soft** and **Area sun**. Double-click the slider to put it back to
+the game's. Changes are live, saved in the project and go into the [exported ROM](rom-export.md).
+Objects drawn without shading (coins, the round trees and other flat pictures) stay as they are;
+Studio 64's blocks and imported models follow World → Light instead.
+
 ## Claude
 
 Claude's tools (server/tools/assets.js): `list_assets`, `create_model` (designs a mesh itself --
@@ -113,7 +131,8 @@ a dropped file would; see `place_model` to then put it in the level), `place_mod
 `spawn`, prop or level, scale, animation), `search_textures`, `edit_textures` (recolour, generated
 patterns, reset; by paths or a query, optionally only what is drawn in this level), `set_skybox`
 (generated from colours, clouds, sun, stars, mountains), `clear_skybox`, `set_mario_colors` (preset
-and/or parts), `set_mario_lighting` (preset game/beta/soft and/or the three harshness values and the direction).
+and/or parts), `set_mario_lighting` (preset game/beta/soft and/or the three harshness values and the direction),
+`set_object_lighting` (the game's objects: preset game/beta/soft/sun and/or style and shadow).
 "Put five of my crates around me", "make Mario look like Wario", "give Mario the beta lighting", "give this level a night sky",
 "make all the grass in this level blue".
 
@@ -154,6 +173,21 @@ and/or parts), `set_mario_lighting` (preset game/beta/soft and/or the three hars
   `project.assets.mario.light` (`{ skin, clothes, hands, dir }`). The light groups are found
   through the model's display lists, so a Mario model with other lists keeps its own look (the
   parts that are not found are left alone).
+- **The objects' lighting** (engine/src/studio/object_light.c, also compiled into the exported
+  ROM): the light groups of the objects in the area are found through their models' display lists
+  (every `gsSPLight` pair of an ambient and the light right after it), Mario's models first so
+  they stay his. Each group is written from its own original bytes: ambient × amb / 128, diffuse ×
+  dif / 256, the direction the model's own, a fixed one or the sun turned into the camera's view
+  every frame (`studio_object_light(style, amb, dif, x, y, z)`; style 0 is the game's look). The
+  table keeps the originals and what was written; an entry is only restored or rewritten while
+  the memory still holds what was written, so Game is byte-exact and an N64 segment that a new
+  level loaded at the same place is never touched. Every area load restores the table and builds
+  it again from the objects there; objects with models not seen yet are added each frame. Groups
+  not laid out as Lights1 or inside the model's vertices or textures (the decomp's "malformed
+  lights" of Amp, Bully, Koopa) are left alone. The harshness → amb, dif is `web/js/object_light.js`
+  (shared with the ROM export and Claude's tool). Saved as `project.assets.objectLight`
+  (`{ style: game | beta | sun, shadow }`). Tests: `studio_object_light_count(what)`,
+  `studio_object_light_byte(model, group, k)`.
 - **For other features**: `studio64.assets.ensureModel(id)` loads a model and gives its engine
   model number; in C `studio_asset_model_node(n)` is its graph node and
   `studio_asset_model_collision(n)` its object collision, e.g. for custom enemies.

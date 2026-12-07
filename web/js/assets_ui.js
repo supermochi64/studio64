@@ -4,6 +4,7 @@
 
 import { Assets, ANIM_NAMES, MARIO_PARTS, MARIO_PRESETS } from './assets.js';
 import { LIGHT_GROUPS, MARIO_LIGHT_PRESETS, cleanLight } from './mario_look.js';
+import { OBJECT_LIGHT_PRESETS, OBJECT_LIGHT_STYLES, cleanObjectLight } from './object_light.js';
 import { importModel, isModelFile } from './asset_import.js';
 import { buildPackage, encodePackage, decodePackage, defaultMaterialMeta, SURFACE_NAMES } from './asset_mesh.js';
 import { ModelPreview, thumbnail } from './asset_preview.js';
@@ -72,7 +73,7 @@ export class AssetsUI {
     d.id = 'as-drawer';
     d.hidden = true;
     d.innerHTML = `<div class="as-head"><div class="as-title">${ic(ICON.cube, 'i')}Assets</div>
-      <div class="as-tabs">${[['models', 'Models'], ['textures', 'Textures'], ['materials', 'Materials'], ['sky', 'Sky'], ['mario', 'Mario']].map(([k, l]) => `<button class="as-tab" data-tab="${k}">${l}</button>`).join('')}</div>
+      <div class="as-tabs">${[['models', 'Models'], ['textures', 'Textures'], ['materials', 'Materials'], ['sky', 'Sky'], ['mario', 'Mario'], ['lighting', 'Lighting']].map(([k, l]) => `<button class="as-tab" data-tab="${k}">${l}</button>`).join('')}</div>
       <button class="btn icon ghost" data-a="close" title="Close (Esc)">${ic(ICON.close, 'i')}</button></div>
       <div class="as-body"></div>`;
     document.body.appendChild(d);
@@ -103,7 +104,7 @@ export class AssetsUI {
     const body = this.drawer.querySelector('.as-body');
     if (!this.assets.loaded) { body.innerHTML = '<div class="as-empty">Loading…</div>'; return; }
     if (this.renderLock) return;
-    ({ models: () => this.renderModels(body), textures: () => this.renderTextures(body), materials: () => this.renderMaterials(body), sky: () => this.renderSky(body), mario: () => this.renderMario(body) })[this.tab]?.();
+    ({ models: () => this.renderModels(body), textures: () => this.renderTextures(body), materials: () => this.renderMaterials(body), sky: () => this.renderSky(body), mario: () => this.renderMario(body), lighting: () => this.renderObjectLight(body) })[this.tab]?.();
   }
 
   // Run an async action with a busy state and an error toast.
@@ -942,6 +943,32 @@ export class AssetsUI {
     });
   }
 
+  // ---- Lighting tab: how the game's objects are lit (everything but Mario) -----------------------
+
+  renderObjectLight(body) {
+    const light = cleanObjectLight(this.assets.meta.objectLight);
+    const same = (a, b) => JSON.stringify(cleanObjectLight(a)) === JSON.stringify(cleanObjectLight(b));
+    body.innerHTML = `<div class="as-group">Objects <span class="as-hint">how the game's own objects are lit: enemies, characters, items, platforms (not Mario: the Mario tab)</span></div>
+      <div class="as-presets as-objlight-presets">${Object.entries(OBJECT_LIGHT_PRESETS).map(([k, p]) => `<button class="as-preset ${same(p.light, light) ? 'active' : ''}" data-objlight="${k}" title="${esc(OBJECT_LIGHT_TIPS[k] || '')}">${esc(p.name)}</button>`).join('')}</div>
+      <label class="as-row" title="How dark the side away from the light gets: left flat, right harsh (the middle is the game's; 100 black)"><span>Shadows</span><input type="range" min="0" max="100" step="1" value="${light.shadow}" data-ol="shadow"><b>${light.shadow}</b></label>
+      <label class="as-row"><span>Light from</span><select data-ol="style">${OBJECT_LIGHT_STYLES.map(([k, l, tip]) => `<option value="${k}" title="${esc(tip)}" ${light.style === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <div class="as-tip">For the whole hack, live, saved in the project and in the exported ROM. <i>The area's sun</i> follows each area's own sun (World → Light): its direction, colour and ambient. Objects drawn without shading (coins, round trees) stay as they are.<span data-ai> Claude can do it too: “give the objects beta lighting”, “softer shadows on the enemies”.</span></div>`;
+    let timer = null;
+    const commit = () => {
+      this.assets.applyObjectLight(light);
+      body.querySelectorAll('[data-objlight]').forEach((b) => b.classList.toggle('active', same(OBJECT_LIGHT_PRESETS[b.dataset.objlight].light, light)));
+      clearTimeout(timer);
+      timer = setTimeout(() => this.assets.setObjectLight(light).catch((err) => this.toast(err.message, 'x')), 350);
+    };
+    const range = body.querySelector('[data-ol=shadow]');
+    range.oninput = () => { light.shadow = Number(range.value); range.nextElementSibling.textContent = light.shadow; commit(); };
+    range.ondblclick = () => { light.shadow = 50; range.value = 50; range.nextElementSibling.textContent = 50; commit(); };
+    body.querySelector('[data-ol=style]').onchange = (e) => { light.style = e.target.value; commit(); };
+    body.querySelectorAll('[data-objlight]').forEach((b) => {
+      b.onclick = () => { Object.assign(light, cleanObjectLight(OBJECT_LIGHT_PRESETS[b.dataset.objlight].light)); this.renderObjectLight(body); commit(); };
+    });
+  }
+
   // A turntable close-up of Mario while his colours are edited.
   lookAtMario(on) {
     if (on === !!this.looking) return;
@@ -983,6 +1010,13 @@ const LIGHT_TIPS = {
   game: 'The game\'s own shading',
   beta: 'The harsh shading of the 1995-96 pre-release footage: dark shadow sides, light from the side',
   soft: 'Flat, soft shading',
+};
+
+const OBJECT_LIGHT_TIPS = {
+  game: 'The game\'s own shading',
+  beta: 'The harsh shading of the 1995-96 pre-release footage: dark shadow sides, light from the side',
+  soft: 'Flat, soft shading',
+  sun: 'Lit by each area\'s sun (World → Light): it stays put in the world as the camera turns',
 };
 
 const SKY_PRESETS = {

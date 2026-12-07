@@ -16,6 +16,7 @@ import { importModel } from './asset_import.js';
 import { thumbnail } from './asset_preview.js';
 import { partsToGLB } from './model_gen.js';
 import { MARIO_PARTS, MARIO_LIGHT_PRESETS, cleanLight, lightTable } from './mario_look.js';
+import { OBJECT_LIGHT_PRESETS, cleanObjectLight, objectLightTable } from './object_light.js';
 
 export const ANIMS = { none: 0, spin: 1, bob: 2, spin_bob: 3, sway: 4, pulse: 5 };
 export const ANIM_NAMES = { none: 'Still', spin: 'Spin', bob: 'Float up & down', spin_bob: 'Spin & float', sway: 'Sway', pulse: 'Pulse' };
@@ -155,6 +156,7 @@ export class Assets {
   applyAll() {
     if (!this.engine.ready) return;
     try { this.applyMario(); } catch (err) { console.error('mario colours', err); }
+    try { this.applyObjectLight(); } catch (err) { console.error('object lighting', err); }
     try { this.applyMaterials(); } catch (err) { console.error('materials', err); }
     this.applyTextures().catch((err) => console.error('textures', err));
     this.applySky(this.key()).catch((err) => console.error('sky', err));
@@ -815,6 +817,20 @@ export class Assets {
     this.applyMario(this.meta.mario?.colors || {}, clean);
     await this.save('mario', { colors: {}, ...this.meta.mario, light: clean });
   }
+
+  // ---- the game's objects' lighting (object_light.js) -------------------------------------------
+
+  applyObjectLight(light = this.meta.objectLight) {
+    const t = objectLightTable(light);
+    this.M?._studio_object_light?.(t.style, t.amb, t.dif, t.dir[0], t.dir[1], t.dir[2]);
+  }
+
+  // light: { style: game | beta | sun, shadow: 0-100 (50 the game's) }, or a preset's name
+  async setObjectLight(light) {
+    const clean = cleanObjectLight(typeof light === 'string' ? OBJECT_LIGHT_PRESETS[light]?.light : light);
+    this.applyObjectLight(clean);
+    await this.save('objectLight', clean);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -947,6 +963,15 @@ function registerAssetRpcs(A) {
     const next = cleanLight({ ...base, ...(skin != null && { skin }), ...(clothes != null && { clothes }), ...(hands != null && { hands }), ...(direction != null && { dir: direction }) });
     await A.setMarioLight(next);
     return { lighting: next };
+  });
+
+  registerRpc('object_lighting', async function ({ preset, style, shadow } = {}) {
+    if (preset && !OBJECT_LIGHT_PRESETS[preset]) throw new Error(`unknown preset "${preset}" (${Object.keys(OBJECT_LIGHT_PRESETS).join(', ')})`);
+    if (style && !['game', 'beta', 'sun'].includes(style)) throw new Error(`unknown style "${style}" (game, beta, sun)`);
+    const base = preset ? OBJECT_LIGHT_PRESETS[preset].light : cleanObjectLight(A.meta.objectLight);
+    const next = cleanObjectLight({ ...base, ...(style && { style }), ...(shadow != null && { shadow }) });
+    await A.setObjectLight(next);
+    return { object_lighting: next };
   });
 
   registerRpc('mario_colors', async function ({ preset, colors = {} } = {}) {
