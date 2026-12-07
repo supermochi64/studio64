@@ -46,7 +46,11 @@ struct S64Info {
     /*0xE00*/ u32 marioLook;     // bit p: Mario's part p (ASSET_MARIO_*) has its own look in mario[p]; S64_MARIO_DIR
     /*0xE04*/ s8 marioDir[4];    // where the light on Mario comes from (x, y, z in the camera's view; the game's 40, 40, 40)
     /*0xE08*/ struct S64MarioPart mario[7];
-}; // 0xE40
+    /*0xE40*/ u8 objLight;       // how the game's objects are lit (the engine's object_light.c): 0 the game's look,
+    /*0xE41*/ s8 objDir[3];      // 1 the models' own directions, 2 the light from objDir, 3 the area's sun
+    /*0xE44*/ s16 objAmb;        // shadow side: the model's ambient * objAmb / 128
+    /*0xE46*/ s16 objDif;        // lit side: the model's diffuse * objDif / 256
+}; // 0xE48
 
 extern struct S64Info gS64Info;
 
@@ -63,6 +67,11 @@ s32 s64_story_hidden(u32 uid);
 void s64_story_star(struct Object *o);
 void s64_story_render(void);
 void s64_warp_to(s16 level, s16 area, s16 node);
+// level_update.c: where a warp leads when the story moved the hub (s64_story.c), "Exit course" on its
+// way, and the warps the story's triggers hear about (the engine's story.c)
+void s64_warp_hook(s16 *level, s16 *area, s16 *node, s32 src);
+void s64_exit_course(void);
+void studio_story_warp_op(struct MarioState *m, s32 warpOp);
 void s64_ovl_reset(void);
 void s64_mario_look(s32 areaLoaded);
 s32 s64_level_modules(s16 mask, s32 reg);

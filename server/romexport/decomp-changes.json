@@ -869,7 +869,7 @@
   },
   "src/game/level_update.c": {
    "orig": "d169438ffe43dbe89a24d7577730a0fa247ba741744799adb44ffab6a5666084",
-   "sha256": "9b7dd3d325356e47c0e3013a27375e8ebfe0415bd25a8ba7515401f336d51c8e",
+   "sha256": "e5a4b8bceebcbedce3ea7189444ee19bac58ea5615720d458400dc658a7ced20",
    "hunks": [
     [
      7,
@@ -937,9 +937,24 @@
      ]
     ],
     [
+     615,
+     0,
+     [
+      "    s64_warp_hook(&destLevel, &destArea, &destWarpNode, sSourceWarpNodeId); // Studio 64: a hub the story moved"
+     ]
+    ],
+    [
+     702,
+     0,
+     [
+      "        studio_story_warp_op(m, warpOp); // Studio 64: the story's \"dies\", \"falls out\", \"goes through a warp\""
+     ]
+    ],
+    [
      1021,
      1,
      [
+      "            s64_exit_course(); // (Studio 64: to the hub the story moved, s64_warp_hook)",
       "            if (s64_info_valid() && gS64Info.exitLevel > 0) {",
       "                initiate_warp(gS64Info.exitLevel, gS64Info.exitArea, gS64Info.exitNode, 0);",
       "            } else {",

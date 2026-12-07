@@ -16,7 +16,7 @@ works in the player (`play.html`) and in exports, and Claude can do all of it fr
 | `server/tools/world.js` | Claude's tools |
 | `engine/src/studio/flow.c` | the engine side: warp hook, locks and their messages, zones, paintings, keys, fog/tint/light, weather, water and gas boxes, death height, camera modes, ambient sound |
 | `engine/levels/studio/script.c` | the custom level slot now has areas 1..7 |
-| tests | `tests/scripts/world_doors.mjs`, `world_flow.mjs`, `world_env.mjs`, `world_ui.mjs`, `world_look.mjs`, `world_tools.mjs` (helpers in `tests/lib/world_lib.mjs`; screenshots in `tests/out/`) |
+| tests | `tests/scripts/world_doors.mjs`, `world_flow.mjs`, `world_env.mjs`, `world_ui.mjs`, `world_look.mjs`, `world_tools.mjs`, `tests/suite/world_presets.test.mjs`, `hub_events.test.mjs` (helpers in `tests/lib/world_lib.mjs`; screenshots in `tests/out/`) |
 
 ## Areas
 
@@ -105,6 +105,11 @@ save (and a fresh save starts with the doors as built).
 - **Original levels** (`hideOriginals`): hacks made *from scratch* start with their first level as
   start and hub and hide the original levels from the level launcher (Ctrl+K), the warp
   destination picker and *Starts in*. *Show the original levels* in the World panel brings them back.
+- **Moved by the story**: an event's *Change the hub* action ([story](story.md)) moves the hub for
+  one save (kept in the story progress, so it survives reloads; a fresh save starts with the hub
+  set here). `worldFlow.hubTarget()` asks the story first (`storyHub`), `baseHub()` is the World
+  tab's. The flow box shows "In this save an event moved it to …" with a **Reset** button. Return
+  points are placed in front of the arrival point or door the event named.
 - **Star goal**: when the star counter reaches it, the message shows in the game's dialog box
   once (and a toast).
 

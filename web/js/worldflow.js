@@ -262,9 +262,33 @@ export class WorldFlow {
   // a hack from scratch: the original levels stay out of the launcher and the pickers
   originalsHidden() { return this.flow().hideOriginals === true; }
 
+  // The hub while playing: the World tab's, or the one a story event moved it to in this save
+  // ("Change the hub", story/runtime.js hubOverride: { custom | level, area, uid? }).
   hubTarget() {
+    const o = this.storyHub?.();
+    if (o) return { ...o, area: o.area || 1 };
+    return this.baseHub();
+  }
+  // The World tab's hub (patch.world.hub).
+  baseHub() {
     const h = this.flow().hub;
     return h ? { ...h, area: h.area || 1 } : null;
+  }
+
+  // A story event changed the hub (or a reset brought the World tab's back): the area Mario is in
+  // pauses like the castle or not, and is ready for returns when it is the hub now.
+  hubChanged() {
+    const e = this.engine;
+    if (!e.ready || e.inIntro) return;
+    const hub = this.hubTarget();
+    const custom = e.level === STUDIO_LEVEL;
+    const isHub = hub && this.sameLevel(hub, this.here());
+    this.M._studio_set_hub(isHub && custom ? 1 : 0);
+    if (isHub && (hub.area || 1) === e.area) {
+      for (let i = 0; i < 3; i++) e.deleteUid(HELPER_UID + 0x100 + i);
+      this.placeHubReturns(this.key(), this.area().settings || {});
+    }
+    this.emit();
   }
   startTarget() {
     const s = this.flow().start;
@@ -425,15 +449,20 @@ export class WorldFlow {
     setTimeout(() => this.emit(), 0);
   }
 
-  // Return points in the hub: in front of the entrance Mario left through, else the spawn.
+  // Return points in the hub: in front of the entrance Mario left through, else in front of the
+  // door, pipe or arrival point a story event named with the hub, else the spawn.
   placeHubReturns(key, s) {
     const e = this.engine;
     let p = null;
+    const at = this.hubTarget()?.uid ? this.records(key).find((r) => r.uid === this.hubTarget().uid) : null;
     if (this.returnTo?.key === key) {
       const yaw = this.returnTo.yaw;
       const a = (yaw / 32768) * Math.PI;
       p = { x: this.returnTo.x + Math.sin(a) * 260, y: this.returnTo.y + 120, z: this.returnTo.z + Math.cos(a) * 260, yaw };
       this.returnTo = null; // used once: dying in the hub later starts at its spawn
+    } else if (at) {
+      const yaw = at.yaw | 0, a = (yaw / 32768) * Math.PI, ahead = at.warp?.kind === 'arrival' ? 0 : 260;
+      p = { x: at.x + Math.sin(a) * ahead, y: at.y + 120, z: at.z + Math.cos(a) * ahead, yaw };
     } else if (s.spawn) p = { x: s.spawn.x, y: s.spawn.y, z: s.spawn.z, yaw: s.spawn.yaw || 0 };
     else p = { x: 0, y: 600, z: 0, yaw: 0 };
     const here = parseKey(key);
@@ -825,7 +854,7 @@ export class WorldFlow {
       const t = this.findRecord(to.uid);
       if (t?.rec.warp?.kind === 'door' && t.rec.bhv === 'bhvDoor') changes.push({ key: t.key, uid: to.uid, fields: { bhv: 'bhvDoorWarp' } });
     }
-    for (const c of changes) this.updateRecord(c.key, c.uid, c.fields, `Linked ${rec.name || 'a warp'} to ${this.areaName(to.hub ? (this.hubTarget() || { level: 6 }) : to)}`);
+    for (const c of changes) this.updateRecord(c.key, c.uid, c.fields, `Linked ${rec.name || 'a warp'} to ${this.areaName(to.hub ? (this.baseHub() || { level: 6 }) : to)}`);
     return changes;
   }
 
@@ -904,7 +933,7 @@ export class WorldFlow {
     for (const w of this.allWarps()) {
       add(w.key);
       let toKey = null;
-      if (w.to?.hub) { const h = this.hubTarget(); toKey = h ? areaKeyOf(h) : '6:1'; } else if (w.to) toKey = areaKeyOf(w.to);
+      if (w.to?.hub) { const h = this.baseHub(); toKey = h ? areaKeyOf(h) : '6:1'; } else if (w.to) toKey = areaKeyOf(w.to);
       if (toKey) { add(toKey); edges.push({ from: w.key, to: toKey, kind: w.kind, name: w.name, uid: w.uid, stars: w.stars, locked: w.locked, key_needed: w.key_needed }); }
     }
     const f = this.flow();

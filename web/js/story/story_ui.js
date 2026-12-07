@@ -844,6 +844,8 @@ export class StoryUI {
       case 'star': return groupedSelect(objectOpts((r) => r.star || r.entry === 'star' || r.entry === 'hidden_red_coin_star'), obj[key], kind === 'star' && key === 'uid' && obj.type === 'star' ? 'Any star' : 'Pick a star…', 'object');
       case 'object': return groupedSelect(objectOpts((r) => !r.zone || r.warp), obj[key], 'Pick an object…', 'object');
       case 'warpobj': return groupedSelect(objectOpts((r) => r.warp && r.warp.kind !== 'arrival'), obj[key], 'Pick a door or warp…', 'object');
+      // (doors of the original levels have no record: "any" goes through every door)
+      case 'doorobj': return groupedSelect(objectOpts((r) => (r.warp && r.warp.kind !== 'arrival') || r.bhv === 'bhvDoor' || r.bhv === 'bhvDoorWarp' || r.bhv === 'bhvStarDoor'), obj[key], 'Any', 'object');
       case 'arrival': {
         // a door, pipe or arrival point in the chosen area (Mario comes out of it); else its start
         const lv = obj.custom ? `c:${obj.custom}${obj.area > 1 ? `:${obj.area}` : ''}` : String(obj.level ?? '');
@@ -891,11 +893,12 @@ export class StoryUI {
         };
         return el;
       }
-      case 'level': {
+      case 'level': case 'hublevel': {
+        // hublevel (Change the hub): one area, or empty = back to the World tab's hub
         el = h('span');
-        el.innerHTML = this.levelSelectHtml(obj.custom ? `c:${obj.custom}${obj.area > 1 ? `:${obj.area}` : ''}` : obj[key] ?? '', true);
+        el.innerHTML = this.levelSelectHtml(obj.custom ? `c:${obj.custom}${obj.area > 1 ? `:${obj.area}` : ''}` : obj[key] ?? '', true, kind === 'hublevel' ? 'The World tab\'s hub (reset)' : 'Any level');
         const sel2 = el.querySelector('select');
-        sel2.onchange = () => { delete obj.custom; delete obj.area; if (obj.type === 'warp') delete obj.uid; set(sel2.value); };
+        sel2.onchange = () => { delete obj.custom; delete obj.area; if (obj.type === 'warp' || obj.type === 'change_hub') delete obj.uid; set(sel2.value); };
         return el;
       }
       case 'var': case 'flagvar': {
@@ -979,9 +982,9 @@ export class StoryUI {
     document.body.appendChild(dl);
   }
 
-  levelSelectHtml(cur, anyOption) {
+  levelSelectHtml(cur, anyOption, anyLabel = 'Any level') {
     const opts = [];
-    if (anyOption) opts.push(['', 'Any level']);
+    if (anyOption) opts.push(['', anyLabel]);
     for (const l of this.getLevels()) {
       const areas = (l.areas || []).slice().sort((a, b) => a.index - b.index);
       opts.push([`c:${l.id}`, `★ ${l.name}${areas.length ? (anyOption ? ' (any area)' : '') : ''}`]);

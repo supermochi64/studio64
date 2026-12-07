@@ -140,3 +140,4 @@
 .wd-node-s { fill: var(--muted); font: 500 10.5px var(--font); }
 .wd-node-badge { fill: #fff; font: 700 10px var(--font); paint-order: stroke; stroke: rgba(0, 0, 0, 0.75); stroke-width: 3px; }
 .wd-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.wd-hubmoved b { color: var(--text); }

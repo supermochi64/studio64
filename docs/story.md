@@ -27,7 +27,10 @@ signs and Piantas can say project dialogs too.
 - *When*: Mario enters / leaves a zone, talks to a character (optionally: picks the first/second
   answer), collects a star (or any), has N coins, collects N red coins, an object is defeated or
   gone, a switch is pressed, a custom object (docs/objects.md) spots Mario / is hit / hurts Mario / is defeated, N seconds after entering a level, enters a level or one of its areas (a sub-area like the inside of a house: `c:<id>:<n>`; *Main area* means only area 1), a variable reaches a
-  value, a new game starts, a [katana duel](katana.md#the-katana-duel) starts, is won or lost.
+  value, a new game starts, a [katana duel](katana.md#the-katana-duel) starts, is won or lost,
+  **Mario dies** (loses a life), **Mario falls out of the level** (a death floor, a death zone or
+  the area's death height), **Mario goes through a door** (a door he opens, or *through a pipe,
+  painting or warp zone*, or either; optionally one door or warp picked in the level).
 - *If* (all must hold): flag set / not set, counter compares, total stars, coins, lives, health, Mario
   wears a cap, the act, in a level, another event happened, a star collected, a random chance, Mario has the
   [shotgun](shotgun.md) or the [katana](katana.md), a katana duel is won.
@@ -36,7 +39,8 @@ signs and Piantas can say project dialogs too.
   spawn objects, start an object's motion (a motion whose trigger is "event"), give a star (it appears in front of Mario or at its spot), coins, lives, health, a cap, give or take the [shotgun](shotgun.md) or the [katana](katana.md),
   play music (the game's or a song from the sound studio) or a sound, a cutscene, shake the screen,
   warp Mario to a level or one of its areas (coming out of a door, pipe or arrival point there, or at a spot), move Mario, start/stop the HUD timer, wait, If…then…else, turn
-  another event on/off, finish the level, play the ending and credits.
+  another event on/off, **change the hub** (to a level or one of its areas, optionally coming out
+  of a door, pipe or arrival point there; *The World tab's hub* sets it back), finish the level, play the ending and credits.
 - *Happens*: once per save (default), once per level visit, or every time; optionally only in one
   level. **Test now** runs the actions right away.
 
@@ -48,6 +52,15 @@ handles; they are invisible while playing. The zone's inspector names it, lists 
 "show a dialog here" event in one click. **Hidden until an event shows it** (inspector checkbox) keeps
 any object (a star to give, a bridge that appears) out of the game until a *show* or *give star*
 action. Pickers in events have a target button: pick the zone or object in the level.
+
+**Changing the hub.** *Change the hub* makes another level (or area, or spot in it) the place stars,
+deaths, falling off and *Exit course* return to, from then on, for this save only: it is kept in the
+story progress (`progress.hub = { level, uid }`) with the flags, survives reloads, and a fresh save
+(*Play from start*, *Reset*) starts with the World tab's hub again. The World tab's flow box says
+when the save's hub moved and has a **Reset** button that brings the World tab's hub back. With
+*Mario dies* or *Mario falls out of the level* the new hub counts for that very death: it returns
+there, and the event's visible actions (dialogs, cutscenes, gifts) wait until Mario is back on his
+feet in the hub; flags, counters, door locks and *Change the hub* happen at once.
 
 **Cutscenes** are lists of steps: camera shots (position + focus, glide time, easing: smooth, linear,
 in, out, cut), back to the game camera, dialog lines, captions, waits, fades, moving an object, placing
@@ -113,6 +126,9 @@ pages), or *Finish the level*.
   reload and re-entering the level keep the progress; a reset brings the gate back.
 - `tests/scripts/story_extras.mjs`: question answers, a sign, the castle opening with Peach's letter text,
   the ending and credits.
+- `tests/suite/hub_events.test.mjs`: the hub-changing events: an event made in the Logic tab (Mario
+  dies → change the hub to a level's arrival point), dying, a star and falling out return there, the
+  moved hub survives a reload, the World tab's Reset, a door trigger; and the ROM's story block for them.
 - `tests/scripts/story_ui.mjs`: screenshots of every tab, renamed course/star on the star select screen, the
   Logic tab and the zone inspector.
 
@@ -125,4 +141,7 @@ second, so the tests hold keys for 350 ms.
 - The launch screen (splash screens, your logo, title background, file select) has its own editor: [Title screen](title-screen.md) (the card at the top of Start & end).
 - The credits keep the game's 20 camera flights over its levels; only their text changes.
 - Story progress is part of the project's save (browser, mirrored to the server in the studio),
-  not of the cartridge save.
+  not of the cartridge save. In an exported ROM it is in the cartridge save (52 bytes per file, see
+  [ROM export](rom-export.md)).
+- *Mario goes through a door* fires when he starts opening a door (any door, also the game's own),
+  or when a pipe, painting or warp zone takes him; walking through a door that leads nowhere counts too.

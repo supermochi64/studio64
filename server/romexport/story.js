@@ -13,13 +13,13 @@ import { catalog, getEntry } from '../catalog.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 useTexts(JSON.parse(fs.readFileSync(path.resolve(HERE, '..', '..', 'web', 'data', 'story_texts.json'), 'utf8')));
 
-export const TRIGGER = { enter_zone: 1, leave_zone: 2, talk: 3, star: 4, defeat: 5, switch: 6, object_event: 7, coins: 8, red_coins: 9, timer: 10, level_enter: 11, var: 12, game_start: 13, vehicle: 14, race: 15, katana_duel: 16 };
+export const TRIGGER = { enter_zone: 1, leave_zone: 2, talk: 3, star: 4, defeat: 5, switch: 6, object_event: 7, coins: 8, red_coins: 9, timer: 10, level_enter: 11, var: 12, game_start: 13, vehicle: 14, race: 15, katana_duel: 16, death: 17, fall: 18, door: 19 };
 export const COND = { flag: 1, var: 2, stars: 3, coins: 4, lives: 5, health: 6, cap: 7, act: 8, level: 9, event_done: 10, star: 11, random: 12, shotgun: 13, driving: 14, katana: 15, katana_duel_won: 16 };
 export const ACTION = {
   dialog: 1, set_flag: 2, set_var: 3, open_door: 4, lock_door: 5, show: 6, hide: 7, spawn: 8, give_star: 9, start_motion: 10,
   coins: 11, lives: 12, health: 13, cap: 14, red_coin: 15, music: 16, sound: 17, warp: 18, shotgun: 19, katana: 20,
   start_race: 21, teleport: 22, cutscene: 23, timer: 24, shake: 25, wait: 26, caption: 27, finish_level: 28, ending: 29,
-  if: 30, enable_event: 31,
+  if: 30, enable_event: 31, change_hub: 32,
 };
 export const STEP = { shot: 1, follow_mario: 2, dialog: 3, wait: 4, caption: 5, fade: 6, move: 7, mario: 8, action: 9 };
 const OPS = { '==': 0, '!=': 1, '<': 2, '<=': 3, '>': 4, '>=': 5 };
@@ -62,6 +62,20 @@ export function buildStory(project, levelOf, songIndex = () => -1) {
   const level = (key) => {
     if (!key || key === 'any') return [0, 0];
     return levelOf(String(key)) || [-1, 0]; // (-1: a level not in the ROM: never matches)
+  };
+
+  // the hubs "Change the hub" actions name: level, area, warp node (index + 1 in the save; 0 the hack's own)
+  const hubs = [];
+  const hubIndex = (a) => {
+    const lv = a.custom ? `c:${a.custom}${a.area > 1 ? `:${a.area}` : ''}` : String(a.level ?? '');
+    if (!lv || lv === 'any') return 0;
+    const [ln, ar] = level(lv);
+    if (ln <= 0) { issues.push({ name: 'Change the hub', why: `its level (${lv}) is not in the ROM: the hub stays` }); return -1; }
+    const node = (a.uid ? records.get(Number(a.uid) >>> 0)?.r?.warp?.node : 0) || 0x0A;
+    const at = hubs.findIndex((h) => h[0] === ln && h[1] === (ar || 1) && h[2] === node);
+    if (at >= 0) return at + 1;
+    hubs.push([ln, ar || 1, node & 0xFF]);
+    return hubs.length;
   };
 
   // every record by uid (positions for spawns and stars, zones, the objects progress names)
@@ -159,6 +173,7 @@ export function buildStory(project, levelOf, songIndex = () => -1) {
       case 'caption': w.push(text(a.text || ''), frames(a.seconds, 3)); break;
       case 'if': w.push(a.answer === 'yes' ? 1 : a.answer === 'no' ? 2 : 0, condList(a.conditions), actionList(a.then), actionList(a.else)); break;
       case 'enable_event': w.push(eventIndex(a.event), a.on === false ? 0 : 1, a.reset ? 1 : 0); break;
+      case 'change_hub': { const i = hubIndex(a); if (i < 0) return null; w.push(i); break; }
       default: break;
     }
     return w;
@@ -179,7 +194,7 @@ export function buildStory(project, levelOf, songIndex = () => -1) {
 
   // ---- the header ----
   s.u32(0x53363453).u32(1); // "S64S"
-  const sections = ['dialogs', 'vars', 'events', 'cuts', 'npcs', 'hidden', 'zones', 'start', 'objs'];
+  const sections = ['dialogs', 'vars', 'events', 'cuts', 'npcs', 'hidden', 'zones', 'start', 'objs', 'hubs'];
   for (const k of sections) { s.u32(0); s.ref(`sec_${k}`); }
   const counts = {};
 
@@ -216,6 +231,7 @@ export function buildStory(project, levelOf, songIndex = () => -1) {
       case 'var': args = [varIndex(t.var), OPS[t.op || '>='] ?? 5, typeof t.value === 'boolean' ? Number(t.value) : Math.round(Number(t.value ?? 1) || 0)]; break;
       case 'vehicle': args = [Number(t.uid || 0) >>> 0, VEHICLE_EVENTS[t.event || 'enter'] ?? 0]; break;
       case 'race': case 'katana_duel': args = [Number(t.uid || 0) >>> 0, RESULTS[t.result || 'won'] ?? 0]; break;
+      case 'door': args = [Number(t.uid || 0) >>> 0, { door: 0, warp: 1, any: 2 }[t.via || 'door'] ?? 0]; break;
       default: break;
     }
     const [lv, ar] = level(ev.level);
@@ -303,13 +319,18 @@ export function buildStory(project, levelOf, songIndex = () => -1) {
     s.u32(u).u32(lv >>> 0).u32(ar).u32(f32(rec?.x)).u32(f32((rec?.y || 0) + (rec?.block ? rec.block.sy / 2 : 0))).u32(f32(rec?.z))
       .u32(((rec?.bparams >>> 24) & 0xFF) >>> 0);
   }
+  // the hubs the story moves to: level, area, node
+  s.align(4).label('sec_hubs');
+  counts.hubs = hubs.length;
+  for (const [ln, ar, node] of hubs) s.u32(ln).u32(ar).u32(node);
   const data = s.done();
   // the counts in the header
   sections.forEach((k, i) => data.writeUInt32BE(counts[k] || 0, 8 + i * 8));
   // the progress in the save file (s64_story_pack): 52 bytes per save file
-  const bits = 1 + 32 + 1 + 2 * events.length + 5 * objs.length + vars.reduce((n, v) => n + (v.kind === 'flag' ? 1 : 16), 0);
+  const hubBits = hubs.length ? Math.floor(Math.log2(hubs.length)) + 1 : 0; // (0..hubs.length)
+  const bits = 1 + 32 + 1 + hubBits + 2 * events.length + 5 * objs.length + vars.reduce((n, v) => n + (v.kind === 'flag' ? 1 : 16), 0);
   if (bits > SAVE_BITS) issues.push({ name: 'Story progress', why: `needs ${Math.ceil(bits / 8)} bytes in the save file, which has ${SAVE_BITS / 8}: what does not fit (the last variables first) starts over after a reset` });
-  return { data, issues, empty: !dialogs.length && !events.length && !npcs.length && !hidden.length };
+  return { data, issues, hubs: hubs.length, saveBits: bits, empty: !dialogs.length && !events.length && !npcs.length && !hidden.length };
 }
 
 void getEntry;

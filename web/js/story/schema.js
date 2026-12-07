@@ -1,8 +1,8 @@
 // What events, conditions, actions and cutscene steps can be, and how each is shown and edited.
 // Shared by the Story panel, the build-mode Logic tool and (as text) Claude's tool descriptions.
 
-// field kinds: zone, npc, star, object, number, seconds, level, var, op, value, dialog, text, cutscene,
-// entry, cap, sound, music, event, pos, bool, answer, ease, choice:<a|b|c>
+// field kinds: zone, npc, star, object, doorobj, number, seconds, level, var, op, value, dialog, text, cutscene,
+// entry, cap, sound, music, event, pos, bool, answer, ease, hublevel, choice:<a|b|c>
 export const TRIGGERS = {
   enter_zone: { label: 'Mario enters a zone', icon: 'zone', fields: [['zone', 'zone', 'Zone']] },
   leave_zone: { label: 'Mario leaves a zone', icon: 'zone', fields: [['zone', 'zone', 'Zone']] },
@@ -20,6 +20,10 @@ export const TRIGGERS = {
   vehicle: { label: 'Mario gets in or out of a car', icon: 'bolt', fields: [['uid', 'object', 'Car (empty: any)'], ['event', 'choice:enter|exit|crash', 'When he']] }, // (../vehicles.js)
   race: { label: 'A race starts or ends', icon: 'flag', fields: [['uid', 'object', 'Race (empty: any)'], ['result', 'choice:won|lost|start', 'When Mario']] },
   katana_duel: { label: 'A katana duel starts or ends', icon: 'flag', fields: [['uid', 'object', 'Duel (empty: any)'], ['result', 'choice:won|lost|start', 'When Mario']] }, // (../katana.js)
+  // (story.c reports them: a life lost, a fall out of the level, a door opened or a warp entered)
+  death: { label: 'Mario dies', icon: 'skull', fields: [] },
+  fall: { label: 'Mario falls out of the level', icon: 'skull', fields: [] },
+  door: { label: 'Mario goes through a door', icon: 'door', fields: [['uid', 'doorobj', 'Door or warp'], ['via', 'choice:door|warp|any', 'Through']] },
 };
 
 export const CONDITIONS = {
@@ -62,6 +66,7 @@ export const ACTIONS = {
   cutscene: { label: 'Play a cutscene', group: 'Camera', fields: [['cutscene', 'cutscene', 'Cutscene']] },
   shake: { label: 'Shake the screen', group: 'Camera', fields: [['strength', 'choice:small|big', 'Strength']] },
   warp: { label: 'Warp Mario to a level or area', group: 'Mario', fields: [['level', 'level', 'Level or area'], ['uid', 'arrival', 'Comes out of'], ['pos', 'pos', 'Position (optional)']] },
+  change_hub: { label: 'Change the hub', group: 'Mario', fields: [['level', 'hublevel', 'New hub'], ['uid', 'arrival', 'Comes out of']] },
   teleport: { label: 'Move Mario', group: 'Mario', fields: [['pos', 'pos', 'Position']] },
   shotgun: { label: 'Give or take the shotgun', group: 'Mario', fields: [['on', 'choice:give|take', '']] },
   katana: { label: 'Give or take the katana', group: 'Mario', fields: [['on', 'choice:give|take', '']] },
@@ -137,6 +142,13 @@ export function describe(kind, x, names = {}) {
       case 'vehicle': return `Mario ${({ enter: 'gets into', exit: 'gets out of', crash: 'crashes' })[x.event || 'enter']} ${x.uid ? n('object', x.uid) : 'a car'}`;
       case 'race': return x.result === 'start' ? `${x.uid ? n('object', x.uid) : 'A race'} starts` : `Mario ${x.result === 'lost' ? 'loses' : 'wins'} ${x.uid ? n('object', x.uid) : 'a race'}`;
       case 'katana_duel': return x.result === 'start' ? `${x.uid ? n('object', x.uid) : 'A katana duel'} starts` : `Mario ${x.result === 'lost' ? 'loses' : 'wins'} ${x.uid ? n('object', x.uid) : 'a katana duel'}`;
+      case 'death': return 'Mario dies';
+      case 'fall': return 'Mario falls out of the level';
+      case 'door': {
+        const via = x.via || 'door';
+        if (x.uid) return `Mario goes through ${n('object', x.uid)}`;
+        return via === 'warp' ? 'Mario enters a pipe, painting or warp zone' : via === 'any' ? 'Mario goes through a door or warp' : 'Mario opens a door';
+      }
       default: return x.type;
     }
   }
@@ -180,6 +192,7 @@ export function describe(kind, x, names = {}) {
     case 'cutscene': return `Cutscene ${n('cutscene', a.cutscene)}`;
     case 'shake': return 'Shake the screen';
     case 'warp': return `Warp to ${n('level', a.custom ? `c:${a.custom}${a.area > 1 ? `:${a.area}` : ''}` : a.level)}${a.uid ? `, out of ${n('object', a.uid)}` : ''}`;
+    case 'change_hub': return a.level || a.custom ? `Make ${n('level', a.custom ? `c:${a.custom}${a.area > 1 ? `:${a.area}` : ''}` : a.level)} the hub${a.uid ? `, out of ${n('object', a.uid)}` : ''}` : 'Hub back to the World tab\'s';
     case 'teleport': return 'Move Mario';
     case 'shotgun': return a.on === 'take' ? 'Take the shotgun away' : 'Give Mario the shotgun';
     case 'katana': return a.on === 'take' ? 'Take the katana away' : 'Give Mario the katana';

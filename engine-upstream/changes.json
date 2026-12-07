@@ -1551,7 +1551,7 @@
    ]
   },
   "src/game/level_update.c": {
-   "sha256": "ae5017f710ca8744393e9d397f32d9cf5c9d9e12e0390eb311d31ed08ecab335",
+   "sha256": "d815bc1da36bc924b493fe7e59a685ab3f51f8759d62c59280d247e4fdd1a896",
    "hunks": [
     [
      8,
@@ -1708,6 +1708,21 @@
       "            gStudioForceReload = FALSE;",
       "        }",
       "    }"
+     ]
+    ],
+    [
+     697,
+     0,
+     [
+      "void studio_story_warp_op(struct MarioState *m, s32 warpOp); // Studio 64 (story.c)",
+      ""
+     ]
+    ],
+    [
+     701,
+     0,
+     [
+      "        studio_story_warp_op(m, warpOp); // Studio 64: the story's \"dies\", \"falls out\", \"goes through a warp\""
      ]
     ],
     [

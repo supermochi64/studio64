@@ -82,7 +82,7 @@ static u8 *sStory;
 #define S(off) ((s32) W(off))
 #define F(off) s64_f32(W(off))
 
-enum { SEC_DIALOGS, SEC_VARS, SEC_EVENTS, SEC_CUTS, SEC_NPCS, SEC_HIDDEN, SEC_ZONES, SEC_START, SEC_OBJS };
+enum { SEC_DIALOGS, SEC_VARS, SEC_EVENTS, SEC_CUTS, SEC_NPCS, SEC_HIDDEN, SEC_ZONES, SEC_START, SEC_OBJS, SEC_HUBS };
 static s32 count_of(s32 sec) { return S(8 + sec * 8); }
 static u32 sec_of(s32 sec) { return W(12 + sec * 8); }
 
@@ -97,6 +97,7 @@ struct S64StoryProgress {
     u8 *duelWon;   // per object: a katana duel won
     s32 anyDuelWon;
     s32 started;
+    s32 hub;       // the hub a "Change the hub" action moved it to: 1 + its index in SEC_HUBS, 0 the hack's own
 };
 struct S64StoryProgress gS64Progress;
 
@@ -106,7 +107,7 @@ static u8 sInZone[256];
 static s16 sQueue[MAX_QUEUE];
 static s32 sQueueLen;
 
-enum { WAIT_NONE, WAIT_FRAMES, WAIT_DIALOG, WAIT_CUTSCENE, WAIT_STAR, WAIT_ARRIVAL };
+enum { WAIT_NONE, WAIT_FRAMES, WAIT_DIALOG, WAIT_CUTSCENE, WAIT_STAR, WAIT_ARRIVAL, WAIT_BACK };
 
 struct Frame {
     u32 list;   // offset of an action list
@@ -117,6 +118,7 @@ static struct {
     struct Frame stack[MAX_DEPTH];
     s32 wait, waitFrames, waitVisit, waitDialogVar;
     u32 arrivalPos;  // teleport after a warp's arrival (offset of a position)
+    s32 warpVisit;   // an event of a death or a fall: what Mario should see waits for the next area (else -1)
 } sRun;
 
 static struct {
@@ -276,6 +278,9 @@ static s32 matches(u32 ev, s32 type, s32 a, s32 b, s32 c) {
             return i == a && cmp(get_var(i), S(ev + 24), S(ev + 28));
         case 13: return TRUE;
         case 14: case 15: case 16: return (W(ev + 20) == 0 || W(ev + 20) == (u32) a) && S(ev + 24) == b;
+        case 17: case 18: return TRUE; // Mario dies, falls out of the level
+        case 19: // a door (b 0) or a pipe, painting, warp zone (b 1): this one, or any (args: uid, via 0 door 1 warp 2 any)
+            return W(ev + 20) ? W(ev + 20) == (u32) a : (S(ev + 24) == 2 || S(ev + 24) == b);
         default: return FALSE;
     }
 }
@@ -510,6 +515,10 @@ static s32 run_action(u32 a) {
                 s64_save_dirty();
             }
             return TRUE;
+        case 32: // change the hub (0: back to the hack's own)
+            gS64Progress.hub = (a1 >= 0 && a1 <= count_of(SEC_HUBS)) ? a1 : 0;
+            s64_save_dirty();
+            return TRUE;
         case 19: studio_shotgun_give(a1); return TRUE;
         case 20: studio_katana_give(a1); return TRUE;
         case 21: studio_race_start((u32) a1); return TRUE;
@@ -682,6 +691,14 @@ static void cut_frame(void) {
 }
 
 // ---- the run of an event ------------------------------------------------------------------------
+// actions that only change the save (no dialog, no picture, nothing that needs Mario)
+static s32 quiet_action(s32 type) {
+    switch (type) {
+        case 2: case 3: case 4: case 5: case 6: case 7: case 30: case 31: case 32: return TRUE;
+        default: return FALSE;
+    }
+}
+
 static void run_frame(void) {
     s32 act = gMarioState->action;
     if (!sRun.active) {
@@ -697,6 +714,13 @@ static void run_frame(void) {
         sRun.wait = WAIT_STAR;
         sRun.waitFrames = FPS * 40;
         sRun.waitVisit = sVisit;
+        sRun.warpVisit = -1;
+        if (S(event_at(sRun.ev)) == 17 || S(event_at(sRun.ev)) == 18) {
+            // a death or a fall: flags, counters and the hub change at once (this very death
+            // already returns to a new hub), what Mario should see once he is back
+            sRun.wait = WAIT_NONE;
+            sRun.warpVisit = sVisit;
+        }
     }
     switch (sRun.wait) {
         case WAIT_FRAMES:
@@ -721,6 +745,11 @@ static void run_frame(void) {
                 return;
             }
             break;
+        case WAIT_BACK:
+            if ((sVisit == sRun.warpVisit || gWarpTransition.isActive) && --sRun.waitFrames > 0) return;
+            if (sVisit == sRun.warpVisit) { sRun.active = FALSE; return; } // (a game over: he never came back)
+            sRun.warpVisit = -1;
+            break;
         case WAIT_ARRIVAL:
             if (sVisit == sRun.waitVisit || gMarioObject == NULL || sCurrPlayMode != 0) return;
             if (sRun.arrivalPos) {
@@ -737,6 +766,11 @@ static void run_frame(void) {
         if (f->i >= S(f->list)) {
             sRun.depth--;
             continue;
+        }
+        if (sRun.warpVisit >= 0 && !quiet_action(S(f->list + 4 + f->i * ACTION_WORDS * 4))) {
+            sRun.wait = WAIT_BACK;
+            sRun.waitFrames = FPS * 30;
+            return;
         }
         if (!run_action(f->list + 4 + (f->i++) * ACTION_WORDS * 4)) {
             return;
@@ -857,6 +891,36 @@ s32 s64_page_studioNpcDialog(s32 uid, s32 dialog) {
 void s64_page_studioStoryEvent(s32 kind, s32 a, s32 b, s32 c) {
     if (kind == 1) fire(3, a, b, c);          // a talk ended: uid, answer, dialog
     else if (kind == 2) fire(b == 1 ? 6 : 5, a, 0, 0); // a switch pressed, an object defeated
+    else if (kind == 4 && played_level()) {   // story.c: 1 a life lost, 2 a fall, 3 a door, 4 a warp (b: uid)
+        if (a == 1) fire(17, 0, 0, 0);
+        else if (a == 2) fire(18, 0, 0, 0);
+        else if (a == 3 || a == 4) fire(19, b, a == 4, 0);
+    }
+}
+
+// ---- the hub a story event moved ----------------------------------------------------------------
+static s32 sExitCourse;
+
+// the pause menu's "Exit course" is on its way (level_update.c)
+void s64_exit_course(void) {
+    sExitCourse = TRUE;
+}
+
+// level_update.c, initiate_warp: stars (0xF0), deaths and falls (0xF1) and Exit course lead to the hub
+// the story moved, without the star select screen there (the web build: worldflow.js onWarp)
+void s64_warp_hook(s16 *level, s16 *area, s16 *node, s32 src) {
+    extern s8 sWarpCheckpointActive;
+    s32 exitCourse = sExitCourse;
+    u32 h;
+    sExitCourse = FALSE;
+    if (sStory == NULL || gS64Progress.hub <= 0 || gS64Progress.hub > count_of(SEC_HUBS) || gCurrDemoInput != NULL) return;
+    if (!exitCourse && src != 0xF0 && src != 0xF1) return;
+    h = sec_of(SEC_HUBS) + (gS64Progress.hub - 1) * 12;
+    if (S(h) <= 0 || S(h) > LEVEL_COUNT) return;
+    *level = (s16) S(h);
+    *area = (s16) S(h + 4);
+    *node = (s16) S(h + 8);
+    if (gLevelToCourseNumTable[*level - 1] != COURSE_NONE) sWarpCheckpointActive = TRUE; // (no star select)
 }
 
 void s64_page_studioObjectEvent(u32 uid, s32 ev) {
@@ -989,7 +1053,8 @@ void s64_story_init(void) {
 }
 
 // ---- the progress in the save file: bits, in the order of the block ------------------------------------
-// started, the keys (32), any duel won, per event: happened, switched off; per object: shown or
+// started, the keys (32), any duel won, the hub (as many bits as its index needs, none when the story
+// never changes it), per event: happened, switched off; per object: shown or
 // hidden, open or locked (2 bits each), duel won; per variable: a flag 1 bit, a number 16.
 static void put_bits(u8 *out, s32 *at, s32 size, u32 v, s32 n) {
     while (n-- > 0) {
@@ -1010,6 +1075,13 @@ static u32 get_bits(const u8 *in, s32 *at, s32 size, s32 n) {
     return v;
 }
 
+// the hub's bits: enough for 0 (the hack's own) and every hub the story's actions name; none without them
+static s32 hub_bits(void) {
+    s32 n = count_of(SEC_HUBS), b = 0;
+    while ((1 << b) <= n && n > 0) b++;
+    return b;
+}
+
 // -> the bits written (more than size * 8: the rest did not fit)
 s32 s64_story_pack(u8 *out, s32 size) {
     s32 at = 0, i;
@@ -1017,6 +1089,7 @@ s32 s64_story_pack(u8 *out, s32 size) {
     put_bits(out, &at, size, studio_get_keys(), 32);
     if (sStory == NULL) return at;
     put_bits(out, &at, size, gS64Progress.anyDuelWon != 0, 1);
+    put_bits(out, &at, size, gS64Progress.hub, hub_bits());
     for (i = 0; i < count_of(SEC_EVENTS); i++) {
         put_bits(out, &at, size, gS64Progress.done[i] != 0, 1);
         put_bits(out, &at, size, gS64Progress.off[i] != 0, 1);
@@ -1044,6 +1117,8 @@ void s64_story_unpack(const u8 *in, s32 size) {
     studio_set_keys(get_bits(in, &at, size, 32));
     if (sStory == NULL) return;
     gS64Progress.anyDuelWon = get_bits(in, &at, size, 1);
+    gS64Progress.hub = get_bits(in, &at, size, hub_bits());
+    if (gS64Progress.hub > count_of(SEC_HUBS)) gS64Progress.hub = 0;
     for (i = 0; i < count_of(SEC_EVENTS); i++) {
         gS64Progress.done[i] = get_bits(in, &at, size, 1);
         gS64Progress.off[i] = get_bits(in, &at, size, 1);
@@ -1077,6 +1152,7 @@ void s64_story_reset(void) {
     bzero(gS64Progress.duelWon, count_of(SEC_OBJS));
     gS64Progress.anyDuelWon = FALSE;
     gS64Progress.started = FALSE;
+    gS64Progress.hub = 0;
     sQueueLen = 0;
     sRun.active = FALSE;
 }

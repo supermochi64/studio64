@@ -659,12 +659,46 @@ static void watch_frame(void) {
 }
 
 // ---------------------------------------------------------------------------
+// Deaths, falls, doors and warps for the story's triggers (event kind 4: 1 a life lost, 2 a fall
+// out of the level, 3 a door opened, 4 a pipe, painting or warp zone entered; then the object's uid)
+
+enum { STORY_DIED = 1, STORY_FELL, STORY_DOOR, STORY_WARP };
+static s32 sDoorAction; // Mario was opening a door last frame
+
+static s32 story_door_action(u32 action) {
+    return action == ACT_PULLING_DOOR || action == ACT_PUSHING_DOOR || action == ACT_ENTERING_STAR_DOOR;
+}
+
+// level_update.c, level_trigger_warp: a warp begins (only the first of a frame counts)
+void studio_story_warp_op(struct MarioState *m, s32 warpOp) {
+    struct Object *used = m != NULL ? m->usedObj : NULL;
+    if (gCurrentArea == NULL || sCurrPlayMode != PLAY_MODE_NORMAL) {
+        return;
+    }
+    switch (warpOp) {
+        case WARP_OP_DEATH: story_event(4, STORY_DIED, 0, 0); break;
+        case WARP_OP_WARP_FLOOR: story_event(4, STORY_FELL, 0, 0); break;
+        case WARP_OP_WARP_OBJECT: case WARP_OP_TELEPORT:
+            story_event(4, STORY_WARP, used != NULL ? (s32) used->unused2 : 0, 0);
+            break;
+        default: break; // (a warp door: told when Mario opened it)
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Every frame (before the game's own update)
 
 void studio_story_frame(void) {
     struct MarioState *m = gMarioState;
     if (gMarioObject == NULL || gCurrentArea == NULL) {
         return;
+    }
+    // Mario opens a door (a plain one, a warp door, a star door)
+    if (story_door_action(m->action) != sDoorAction) {
+        sDoorAction = story_door_action(m->action);
+        if (sDoorAction) {
+            story_event(4, STORY_DOOR, m->usedObj != NULL ? (s32) m->usedObj->unused2 : 0, 0);
+        }
     }
     if (gDialogResponse != 0 && gLastDialogResponse) { // only questions have an answer
         sLastResponse = gDialogResponse;

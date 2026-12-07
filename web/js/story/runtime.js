@@ -30,6 +30,8 @@ export const LEVEL_COURSE = { 9: 1, 24: 2, 12: 3, 5: 4, 4: 5, 7: 6, 22: 7, 8: 8,
   17: 16, 19: 17, 21: 18, 27: 19, 28: 20, 29: 21, 18: 22, 31: 23, 20: 24 };
 const CAPS = { wing: 3, metal: 4, vanish: 5 };
 const CAP_BITS = { wing: 1, metal: 2, vanish: 4 };
+// actions that change only the save (no dialog, no picture, nothing that needs Mario)
+const QUIET_ACTIONS = new Set(['set_flag', 'set_var', 'change_hub', 'enable_event', 'open_door', 'lock_door', 'show', 'hide', 'if']);
 const ANIM_SETS = { toad: [1, 6], bobomb: [2, 0], koopa: [3, 7], goomba: [4, 0], penguin: [5, 3], ukiki: [6, 0], yoshi: [7, 0], peach: [8, 0], chuckya: [9, 5] };
 export const ZONE_COLOR = 0x50b4ff;
 
@@ -98,6 +100,22 @@ export class StoryRuntime {
     this.log = [];            // what happened (the panel's debugger shows it)
     loadTexts().then(() => this.applyTexts());
     this.hook();
+    this.linkFlow();
+  }
+
+  // The hub an event moved (Change the hub) is part of this save's progress: the world flow
+  // asks for it wherever it needs the hub (worldflow.js hubTarget).
+  linkFlow() {
+    const wf = this.flow();
+    if (wf && !wf.storyHub) wf.storyHub = () => this.hubOverride();
+  }
+
+  // -> { custom, area, uid } / { level, area, uid } or null (the World tab's hub)
+  hubOverride() {
+    const h = this.progress.hub;
+    const to = h?.level ? keyTarget(h.level) : null;
+    if (!to) return null;
+    return h.uid ? { ...to, uid: Number(h.uid) } : to;
   }
 
   get story() { return normalizeStory(this.getStory() || {}); }
@@ -176,6 +194,7 @@ export class StoryRuntime {
     const wf = this.flow();
     if (wf) { for (const uid of locks) wf.lockOverrides.delete(Number(uid)); try { if (this.engine.ready) wf.registerLocks(); } catch { /* loading */ } }
     this.save();
+    try { wf?.hubChanged?.(); } catch { /* loading */ }
     this.note('Progress reset');
   }
 
@@ -296,6 +315,12 @@ export class StoryRuntime {
       this.fire('talk', { uid: a, answer, dialog: c });
     } else if (kind === 2) {
       this.fire(b === 1 ? 'switch' : 'defeat', { uid: a });
+    } else if (kind === 4) {
+      // story.c: 1 Mario lost a life, 2 fell out of the level, 3 opened a door, 4 entered a warp (b: its uid)
+      if (this.isEditing()) return;
+      if (a === 1) { this.note('Mario died'); this.fire('death', {}); }
+      else if (a === 2) { this.note('Mario fell out of the level'); this.fire('fall', {}); }
+      else if (a === 3 || a === 4) this.fire('door', { uid: b >>> 0, via: a === 3 ? 'door' : 'warp' });
     }
   }
 
@@ -313,6 +338,7 @@ export class StoryRuntime {
 
   afterArea() {
     if (!this.engine.ready || this.engine.inIntro) return;
+    this.linkFlow();
     this.syncLocks();
     this.installCallbacks();
     this.applyTexts();
@@ -455,6 +481,8 @@ export class StoryRuntime {
       case 'vehicle': return (!t.uid || Number(t.uid) === d.uid) && (t.event || 'enter') === d.event; // (../vehicles.js)
       case 'race': return (!t.uid || Number(t.uid) === d.uid) && (t.result || 'won') === d.result;
       case 'katana_duel': return (!t.uid || Number(t.uid) === d.uid) && (t.result || 'won') === d.result; // (../katana.js)
+      case 'death': case 'fall': return true;
+      case 'door': return t.uid ? Number(t.uid) === d.uid : (t.via || 'door') === 'any' || (t.via || 'door') === d.via;
       default: return false;
     }
   }
@@ -473,7 +501,8 @@ export class StoryRuntime {
       if (!this.check(ev.conditions || [])) continue;
       this.timers.set(ev.id, this.visit);
       if (repeat === 'once') { this.progress.done[doneKey] = Date.now(); this.save(); }
-      this.queue.push({ ev, d });
+      // (a death or a fall: what Mario should see waits until he is back, see runActions)
+      this.queue.push({ ev, d, warpVisit: type === 'death' || type === 'fall' ? this.visit : null });
       this.note(`▶ ${ev.name || 'Event'}`);
     }
   }
@@ -559,8 +588,20 @@ export class StoryRuntime {
   async runActions(list, run) {
     for (const a of list) {
       if (run?.stop) return;
+      if (run?.warpVisit != null && !QUIET_ACTIONS.has(a.type)) await this.afterDeathWarp(run);
       await this.runAction(a, run);
     }
+  }
+
+  // An event of a death or a fall: its flags, counters and hub change happen at once (so this very
+  // death already returns to a new hub); a dialog, cutscene or anything Mario should see waits
+  // until he is back in a level (a game over never comes back: then it is dropped).
+  async afterDeathWarp(run) {
+    const v = run.warpVisit;
+    run.warpVisit = null;
+    await this.waitWhile(() => this.visit === v, FPS * 20);
+    if (this.visit === v) { run.stop = true; return; }
+    await this.waitWhile(() => { let m = null; try { m = this.engine.state().mario; } catch { /* loading */ } return this.engine.inIntro || !m; }, FPS * 30);
   }
 
   async runAction(a, run) {
@@ -659,6 +700,16 @@ export class StoryRuntime {
           await e.waitArrival(null, 20000);
           if (p) e.teleport(p.x, p.y ?? 0, p.z, Math.round(((p.yaw || 0) / 360) * 65536));
         }
+        return;
+      }
+      case 'change_hub': {
+        // stars, deaths and Exit course return there from now on (this save's progress)
+        const lv = a.custom ? `c:${a.custom}${a.area > 1 ? `:${a.area}` : ''}` : String(a.level ?? '');
+        if (keyTarget(lv)) this.progress.hub = { level: lv, ...(a.uid ? { uid: Number(a.uid) } : {}) };
+        else delete this.progress.hub;
+        this.save();
+        this.note(this.progress.hub ? 'The hub moved' : 'The hub is the World tab\'s again');
+        this.flow()?.hubChanged?.();
         return;
       }
       case 'shotgun': M._studio_shotgun_give?.(a.on === 'take' ? 0 : 1); return; // (../shotgun.js)

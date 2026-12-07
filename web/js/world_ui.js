@@ -408,11 +408,14 @@ export class WorldUI {
     const here = this.flow.here();
     const startName = f.start ? this.flow.areaName(f.start) : 'The castle (the game\'s start)';
     const hubName = f.hub ? this.flow.areaName(f.hub) : 'The castle';
+    // a story event moved the hub in this save (Change the hub)
+    const moved = this.flow.storyHub?.() || null;
     box.innerHTML = `
       <div class="wd-flowrow"><div>${icon('play', 'sm')}<div><span>Start</span><b>${esc(startName)}</b></div></div>
         <button class="btn sm" data-a="start">Start here</button>${f.start ? `<button class="btn icon ghost sm" data-a="start-x" title="Start in the castle again">${icon('x', 'sm')}</button>` : ''}</div>
       <div class="wd-flowrow"><div>${icon('compass', 'sm')}<div><span>Hub</span><b>${esc(hubName)}</b></div></div>
         <button class="btn sm" data-a="hub">Make this the hub</button>${f.hub ? `<button class="btn icon ghost sm" data-a="hub-x" title="Back to the castle as hub">${icon('x', 'sm')}</button>` : ''}</div>
+      ${moved ? `<div class="wd-row wd-hubmoved"><span>In this save an event moved it to</span><b>${esc(this.flow.areaName(moved))}</b><button class="btn sm" data-a="hub-reset" title="Forget the event's hub in this save">Reset</button></div>` : ''}
       <div class="wd-note">Stars, deaths and <i>Exit course</i> bring Mario back to the hub, in front of the door or painting he left through. With your own start and hub the hack never visits the castle.</div>
       <div class="wd-row"><span>Star goal</span><input type="number" class="wd-num" data-a="goal" min="0" max="999" value="${f.goal?.stars || ''}" placeholder="none"></div>
       <input type="text" class="wd-text" data-a="goalmsg" maxlength="160" placeholder="Message when it's reached (optional)" value="${esc(f.goal?.message || '')}">
@@ -431,6 +434,11 @@ export class WorldUI {
       this.toast(`${this.flow.areaName(at)} is the hub`, 'check');
     };
     box.querySelector('[data-a=hub-x]')?.addEventListener('click', () => this.flow.setFlow({ hub: null }));
+    box.querySelector('[data-a=hub-reset]')?.addEventListener('click', () => {
+      const rt = window.studio64?.storyRuntime;
+      if (rt) rt.runAction({ type: 'change_hub' }, null);
+      this.toast('The hub is the World tab\'s again in this save', 'check');
+    });
     const goal = box.querySelector('[data-a=goal]');
     const msg = box.querySelector('[data-a=goalmsg]');
     const saveGoal = () => { const n = Number(goal.value) | 0; this.flow.setFlow({ goal: n > 0 ? { stars: n, message: msg.value.trim() || undefined } : null }); };
