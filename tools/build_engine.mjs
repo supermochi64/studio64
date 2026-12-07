@@ -8,8 +8,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { ROOT, ToolError, ensureToolchain, toolchainEnv, buildEnv, findEmsdk, emsdkEnv, writeCppWrapper, needBinutils, writeBinutilsWrappers, which } from './lib/toolchain.mjs';
+import crypto from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
+import { ROOT, ToolError, ensureToolchain, toolchainEnv, buildEnv, findEmsdk, emsdkEnv, writeCppWrapper, needBinutils, writeBinutilsWrappers, which, download } from './lib/toolchain.mjs';
 import { ensureEngineSource } from './lib/engine_source.mjs';
 
 const ENGINE = path.join(ROOT, 'engine');
@@ -40,6 +41,52 @@ function run(cmd, args, opts) {
     child.on('error', (err) => { console.error(`${cmd}: ${err.message}`); resolve(127); });
     child.on('close', (code) => resolve(code ?? 1));
   });
+}
+
+// Emscripten's SDL2 port: emcc downloads it with its Python's urllib, which fails where that Python
+// finds no CA certificates (issue #12: "failed to download port sdl2 ... CERTIFICATE_VERIFY_FAILED").
+// Fetched here instead, with the setup's own downloader (Node's certificates, and its fallback for an
+// incomplete chain), checked against emscripten's hash and unpacked where emcc looks for it (its port
+// folder with the .emscripten_url marker). Anything unexpected: emcc fetches it itself, as before.
+async function ensureSdlPort() {
+  const emscripten = path.join(emsdk, 'upstream', 'emscripten');
+  let url, sha512;
+  try {
+    const py = fs.readFileSync(path.join(emscripten, 'tools', 'ports', 'sdl2.py'), 'utf8');
+    const vars = {};
+    for (const m of py.matchAll(/^(VERSION|TAG|HASH)\s*=\s*f?'([^']*)'/gm)) vars[m[1]] = m[2];
+    const fill = (s) => s.replace(/\{(VERSION|TAG)\}/g, (_, k) => fill(vars[k] || ''));
+    const u = /fetch_project\(\s*'sdl2'\s*,\s*f?'([^']+)'/.exec(py)?.[1];
+    if (!u || !vars.HASH) return;
+    url = fill(u);
+    sha512 = vars.HASH;
+  } catch { return; }
+  const q = spawnSync(PY[0], [...PY.slice(1), path.join(emscripten, 'em-config.py'), 'CACHE'], { env, encoding: 'utf8', windowsHide: true });
+  const cache = (q.status === 0 && q.stdout.trim()) || path.join(emscripten, 'cache');
+  const dir = path.join(cache, 'ports', 'sdl2'), marker = path.join(dir, '.emscripten_url');
+  let have = null;
+  try { have = fs.readFileSync(marker, 'utf8').trim(); } catch { /* not there yet */ }
+  if (have === url) return;
+  say(`[ports] downloading SDL2 for emcc (${url})`);
+  const zip = path.join(cache, 'ports', 'sdl2.studio-download.zip'), tmp = `${dir}.tmp`;
+  try {
+    await download([url], zip, null);
+    const sum = crypto.createHash('sha512').update(fs.readFileSync(zip)).digest('hex');
+    if (sum !== sha512) throw new Error(`the download does not match emscripten's checksum (got ${sum.slice(0, 12)}…)`);
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.mkdirSync(tmp, { recursive: true });
+    if (await run(PY[0], [...PY.slice(1), '-c', 'import shutil, sys; shutil.unpack_archive(sys.argv[1], sys.argv[2])', zip, tmp], { env }) !== 0) throw new Error('could not unpack it');
+    fs.writeFileSync(path.join(tmp, '.emscripten_url'), `${url}\n`);
+    // a different version was there: its compiled library goes too (what emcc does when it updates a port)
+    if (have) await run(PY[0], [...PY.slice(1), path.join(emscripten, 'embuilder.py'), 'clear', 'sdl2'], { env });
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.renameSync(tmp, dir);
+  } catch (err) {
+    say(`[ports] could not prepare SDL2 (${err.message || err}): emcc will download it itself`);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  } finally {
+    fs.rmSync(zip, { force: true });
+  }
 }
 
 await lock();
@@ -106,6 +153,7 @@ const JOBS = Number(process.env.STUDIO_JOBS) || Math.max(1, Math.min(cores, byMe
 // make by its name (found on PATH, the private one first): the Makefile runs $(MAKE) unquoted, so an
 // absolute path with a space ("Studio 64") would break it
 if (!which('make', env[Object.keys(env).find((k) => k.toUpperCase() === 'PATH')])) fail('make was not found');
+await ensureSdlPort();
 say(`make TARGET_WEB=1 VERSION=us -j${JOBS}`);
 if (await run('make', ['TARGET_WEB=1', 'VERSION=us', `-j${JOBS}`], { cwd: ENGINE, env }) !== 0) fail('make failed');
 
