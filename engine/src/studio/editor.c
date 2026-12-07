@@ -119,6 +119,7 @@ struct Poly {
     s8 hasUV, smooth, hasHint;
     s16 mat;                   // a painted material (terrain patch); -1: the block's top / side
     s16 surf;                  // collision: its own surface type; -1: the block's
+    f32 span[2];               // hasUV: the uv length the texture spans once when stretched (0: the block's x / z)
 };
 
 struct MeshKey {
@@ -126,7 +127,15 @@ struct MeshKey {
     s32 sx, sy, sz;
     s32 translucent;
     u32 data; // terrain patch: hash of its heights and paint
+    s32 sides;        // pillar: its number of sides (3..32); 0 for the other shapes
+    s32 texMode;      // TEX_REPEAT or TEX_STRETCH
+    s32 texU, texV;   // repeat: the texture's size in thousandths of the usual (1000: 32 px per 256 units)
 };
+
+enum { TEX_REPEAT, TEX_STRETCH };
+#define PILLAR_SIDES_DEFAULT 24
+#define PILLAR_SIDES_MIN 3
+#define PILLAR_SIDES_MAX 32
 
 struct StudioMesh {
     struct MeshKey key;
@@ -149,11 +158,18 @@ static s16 sPatchH[(PATCH_MAX + 1) * (PATCH_MAX + 1)];
 static u8 sPatchM[PATCH_MAX * PATCH_MAX];
 static s32 sPatchN;
 
+// The texture settings of the block being built (from its MeshKey): the texture repeats at sTexU x
+// sTexV its usual size, or is stretched over the block once; sSize is the block's size.
+static s32 sTexMode;
+static f32 sTexU = 1.0f, sTexV = 1.0f;
+static f32 sSize[3];
+
 static struct Poly *poly_init(struct Poly *p, s32 n) {
     p->n = n;
     p->hasUV = p->smooth = p->hasHint = 0;
     p->mat = -1;
     p->surf = -1;
+    p->span[0] = p->span[1] = 0;
     return p;
 }
 static struct Poly *gfx_poly(s32 n) {
@@ -220,6 +236,8 @@ static void planar_uv(struct Poly *p, s32 ua, s32 va, f32 ou, f32 ov, s32 flipV)
         p->uv[j][1] = flipV ? ov - p->v[j][va] : p->v[j][va] - ov;
     }
     p->hasUV = TRUE;
+    p->span[0] = sSize[ua];
+    p->span[1] = sSize[va];
 }
 
 // Faces of an axis-aligned box from (x0,y0,z0) to (x1,y1,z1).
@@ -256,6 +274,8 @@ static void uv_turned(struct Poly *p, f32 hz, f32 vx0) {
         p->uv[j][1] = p->v[j][0] - vx0;
     }
     p->hasUV = TRUE;
+    p->span[0] = sSize[2];
+    p->span[1] = sSize[0];
 }
 static void uv_straight(struct Poly *p, f32 hx, f32 vz0) {
     s32 j;
@@ -264,6 +284,8 @@ static void uv_straight(struct Poly *p, f32 hx, f32 vz0) {
         p->uv[j][1] = p->v[j][2] - vz0;
     }
     p->hasUV = TRUE;
+    p->span[0] = sSize[0];
+    p->span[1] = sSize[2];
 }
 // Outer stairs corner, tread at height y: the L from (x0,z0) to the far corner (hx,hz) minus the
 // square beyond (x1,z1), cut along the diagonal (x0,z0)-(x1,z1).
@@ -390,10 +412,11 @@ static void stairs_corner(f32 hx, f32 sy, f32 hz, s32 steps, s32 inner) {
     }
 }
 
-// Texture repeats every 256 units; a closed loop gets a whole number of repeats (no seam).
-static f32 whole_repeats(f32 len) {
-    f32 r = roundf(len / 256.0f);
-    return (r < 1 ? 1 : r) * 256.0f;
+// Texture repeats every 256 units (unit, times the block's texture size); a closed loop gets a
+// whole number of repeats (no seam).
+static f32 whole_repeats(f32 len, f32 unit) {
+    f32 r = roundf(len / unit);
+    return (r < 1 ? 1 : r) * unit;
 }
 
 static void normalize3(f32 *n) {
@@ -405,34 +428,53 @@ static void normalize3(f32 *n) {
     }
 }
 
-// Pillar: 24 sides with round shading; the texture wraps around it at its own scale (a whole
-// number of repeats, so no seam), stands upright on the sides and lies flat on the caps.
-#define PILLAR_SIDES 24
-static void pillar_shape(f32 hx, f32 sy, f32 hz) {
-    f32 len[PILLAR_SIDES + 1], px[PILLAR_SIDES + 1], pz[PILLAR_SIDES + 1], k;
-    f32 c0[3] = { 0, sy, 0 }, c1[3] = { 0, 0, 0 };
+// Pillar: n sides (24 unless the block says), shaded round above 8; the texture wraps around it at
+// its own scale (a whole number of repeats, so no seam), stands upright on the sides and lies flat
+// on the caps. The collision is the same prism. Up to 12 sides it turns a flat side to the front
+// (4: a square post); every pillar fills the block's width and depth.
+static void pillar_shape(f32 hx, f32 sy, f32 hz, s32 n) {
+    f32 len[PILLAR_SIDES_MAX + 1], px[PILLAR_SIDES_MAX + 1], pz[PILLAR_SIDES_MAX + 1], k, around;
+    f32 c0[3] = { 0, sy, 0 }, c1[3] = { 0, 0, 0 }, mx = 0, mz = 0;
+    f64 off;
     s32 i, j;
+    if (n < PILLAR_SIDES_MIN || n > PILLAR_SIDES_MAX) n = PILLAR_SIDES_DEFAULT;
+    off = n <= 12 ? 0.5 : 0.0;
+#define PILLAR_ANGLE(i) ((f32) (((i) + off) * 2 * M_PI / n))
+    for (i = 0; i <= n; i++) {
+        f32 a = PILLAR_ANGLE(i);
+        if (fabsf(sinf(a)) > mx) mx = fabsf(sinf(a));
+        if (fabsf(cosf(a)) > mz) mz = fabsf(cosf(a));
+    }
+    // (a corner already touches the bounds in both directions: as the shape is, 24 sides too)
+    if (mx > 0.999f) mx = 1.0f;
+    if (mz > 0.999f) mz = 1.0f;
+    hx /= mx;
+    hz /= mz;
     len[0] = 0;
-    for (i = 0; i <= PILLAR_SIDES; i++) {
-        f32 a = i * 2 * M_PI / PILLAR_SIDES;
+    for (i = 0; i <= n; i++) {
+        f32 a = PILLAR_ANGLE(i);
         px[i] = sinf(a) * hx;
         pz[i] = cosf(a) * hz;
         if (i > 0) {
             len[i] = len[i - 1] + sqrtf((px[i] - px[i - 1]) * (px[i] - px[i - 1]) + (pz[i] - pz[i - 1]) * (pz[i] - pz[i - 1]));
         }
     }
-    k = whole_repeats(len[PILLAR_SIDES]) / len[PILLAR_SIDES];
-    for (i = 0; i < PILLAR_SIDES; i++) {
+    around = whole_repeats(len[n], 256.0f * sTexU);
+    k = around / len[n];
+    for (i = 0; i < n; i++) {
         f32 a0[3] = { px[i], sy, pz[i] }, a1[3] = { px[i + 1], sy, pz[i + 1] };
         f32 b0[3] = { px[i], 0, pz[i] }, b1[3] = { px[i + 1], 0, pz[i + 1] };
         f32 out[3] = { (px[i] + px[i + 1]) / 2, 0, (pz[i] + pz[i + 1]) / 2 };
         struct Poly *p = gfx_poly(4), *t;
         quad(p, b0[0], 0, b0[2], b1[0], 0, b1[2], a1[0], sy, a1[2], a0[0], sy, a0[2]);
         hinted(p, out);
-        p->hasUV = p->smooth = TRUE;
+        p->hasUV = TRUE;
+        p->smooth = n > 8; // (a post of a few sides shows its flat faces)
+        p->span[0] = around; // (stretched: once around)
+        p->span[1] = sy;
         for (j = 0; j < 4; j++) {
             s32 e = (j == 1 || j == 2) ? i + 1 : i;
-            f32 a = e * 2 * M_PI / PILLAR_SIDES;
+            f32 a = PILLAR_ANGLE(e);
             p->uv[j][0] = len[e] * k;
             p->uv[j][1] = sy - p->v[j][1];
             setv(p->vn[j], sinf(a) / (hx > 1 ? hx : 1), 0, cosf(a) / (hz > 1 ? hz : 1));
@@ -446,6 +488,7 @@ static void pillar_shape(f32 hx, f32 sy, f32 hz) {
         tri(col_poly, UP, c0, a0, a1);
         tri(col_poly, DOWN, c1, b0, b1);
     }
+#undef PILLAR_ANGLE
 }
 
 // Sphere (an ellipsoid filling the block): 24 x 12, latitude/longitude texture coordinates with a
@@ -463,9 +506,9 @@ static void sphere_point(f32 hx, f32 ry, f32 hz, s32 lat, s32 lon, f32 *v, f32 *
 static void sphere_shape(f32 hx, f32 sy, f32 hz, s32 twoMaterials) {
     f32 ry = sy / 2, a = (hx + hz) / 2;
     // around: the equator's length; down: half a meridian (Ramanujan's ellipse perimeter)
-    f32 around = whole_repeats(M_PI * (3 * (hx + hz) - sqrtf((3 * hx + hz) * (hx + 3 * hz))));
+    f32 around = whole_repeats(M_PI * (3 * (hx + hz) - sqrtf((3 * hx + hz) * (hx + 3 * hz))), 256.0f * sTexU);
     f32 down = M_PI * (3 * (a + ry) - sqrtf((3 * a + ry) * (a + 3 * ry))) / 2;
-    f32 vTop = 0, vScale = 1;
+    f32 vTop = 0, vScale = 1, band;
     s32 i, j, pass, cap[SPHERE_LAT];
     // with a top material of its own (grass on dirt), the caps (rings facing mostly up or down)
     // take it flat like a box's top (no pinched pole) and the band between wraps around, its
@@ -498,8 +541,9 @@ static void sphere_shape(f32 hx, f32 sy, f32 hz, s32 twoMaterials) {
         }
         if (b1 > b0) {
             f32 len = (b1 - b0) * down / SPHERE_LAT;
-            vScale = whole_repeats(len) / len;
+            vScale = whole_repeats(len, 256.0f * sTexV) / len;
         }
+        band = (b1 > b0 ? (b1 - b0) * down / SPHERE_LAT : down) * vScale;
     }
     for (pass = 0; pass < 2; pass++) {
         struct Poly *(*add)(s32) = pass == 0 ? gfx_poly : col_poly;
@@ -531,6 +575,8 @@ static void sphere_shape(f32 hx, f32 sy, f32 hz, s32 twoMaterials) {
                 hinted(p, out);
                 if (pass == 0) {
                     p->hasUV = p->smooth = TRUE;
+                    p->span[0] = cap[j] ? sSize[0] : around;
+                    p->span[1] = cap[j] ? sSize[2] : band;
                 }
             }
         }
@@ -548,12 +594,15 @@ static s16 material_surface_of(s32 m) {
     }
 }
 static void terrain_shape(f32 hx, f32 sy, f32 hz, s32 n, s32 surface, s32 top) {
-    f32 cx = hx * 2 / n, cz = hz * 2 / n;
+    f32 cx = hx * 2 / n, cz = hz * 2 / n, tall = sy;
     s32 i, j, k;
 #define PH(i, j) (sPatchH[(j) * (n + 1) + (i)])
 #define PTOP(i, j) (sy + PH(i, j) < 4.0f ? 4.0f : (sy + PH(i, j) > 30000.0f ? 30000.0f : sy + PH(i, j)))
 #define PX_(i) (-hx + (i) * cx)
 #define PZ_(j) (-hz + (j) * cz)
+    for (k = 0; k < (n + 1) * (n + 1); k++) {
+        if (PTOP(k % (n + 1), k / (n + 1)) > tall) tall = PTOP(k % (n + 1), k / (n + 1));
+    }
     for (j = 0; j < n; j++) {
         for (i = 0; i < n; i++) {
             s32 corner[4][2] = { { i, j }, { i + 1, j }, { i + 1, j + 1 }, { i, j + 1 } };
@@ -590,6 +639,8 @@ static void terrain_shape(f32 hx, f32 sy, f32 hz, s32 n, s32 surface, s32 top) {
                 // the ground's material all over (steep cells too, like the level terrain); painted cells theirs
                 p->mat = mat >= 0 ? mat : top;
                 p->smooth = p->hasUV = TRUE;
+                p->span[0] = wall && wallAlongZ ? sSize[2] : sSize[0];
+                p->span[1] = wall ? tall : sSize[2];
                 for (q = 0; q < 3; q++) {
                     memcpy(p->vn[q], nrm[order[t][q]], sizeof(p->vn[q]));
                     if (wall) {
@@ -635,6 +686,8 @@ static void terrain_shape(f32 hx, f32 sy, f32 hz, s32 n, s32 surface, s32 top) {
                 quad(hinted(col_poly(4), PX), hx, 0, PZ_(k), hx, 0, PZ_(k + 1), hx, t1, PZ_(k + 1), hx, t0, PZ_(k));
             }
             p->hasUV = TRUE;
+            p->span[0] = e < 2 ? sSize[0] : sSize[2];
+            p->span[1] = tall;
             {
                 s32 along = (e < 2) ? 0 : 2;
                 f32 off = (e < 2) ? hx : hz;
@@ -703,7 +756,7 @@ static void build_shape(struct MeshKey *key) {
     } else if (key->shape == SHAPE_TERRAIN) {
         terrain_shape(hx, sy, hz, steps, key->surface, key->top);
     } else {
-        pillar_shape(hx, sy, hz);
+        pillar_shape(hx, sy, hz, key->sides);
     }
 }
 
@@ -750,6 +803,184 @@ static s16 clamp_tc(f32 v) {
 
 // 32px texture over 256 world units: 8 units per texel, tc is s10.5 fixed point.
 #define TC_PER_UNIT 4.0f
+#define TC_PER_TEXTURE 1024.0f // the whole 32px texture once
+// Coordinates stay within s10.5 (32 repeats): in repeat mode a longer polygon is cut into pieces
+// of SPLIT_REPEATS repeats.
+#define TC_LIMIT 30000.0f
+#define SPLIT_REPEATS 16
+
+// Planar mapping on the dominant axis of the normal; side faces keep "up" up.
+static void poly_axes(const f32 *n, s32 *ua, s32 *va, s32 *flipV) {
+    if (fabsf(n[1]) >= fabsf(n[0]) && fabsf(n[1]) >= fabsf(n[2])) {
+        *ua = 0; *va = 2; *flipV = FALSE;
+    } else if (fabsf(n[0]) > fabsf(n[2])) {
+        *ua = 2; *va = 1; *flipV = TRUE;
+    } else {
+        *ua = 0; *va = 1; *flipV = TRUE;
+    }
+}
+
+// The texture coordinates (s10.5, before clamping) of a polygon's corners, by the block's texture
+// settings: repeated at the texture's size (given coordinates shifted by whole repeats only, so
+// neighbours stay in phase; planar ones from the polygon's corner), or stretched: once over the
+// block (planar, from its bounds) or over the polygon's span (given coordinates).
+static void poly_tc(struct Poly *p, f32 (*tc)[2]) {
+    f32 n[3], minU = 1e9f, minV = 1e9f, maxV = -1e9f;
+    s32 j, ua, va, flipV;
+    poly_normal(p, n);
+    poly_axes(n, &ua, &va, &flipV);
+    if (p->hasUV) {
+        for (j = 0; j < p->n; j++) {
+            if (p->uv[j][0] < minU) minU = p->uv[j][0];
+            if (p->uv[j][1] < minV) minV = p->uv[j][1];
+        }
+        if (sTexMode == TEX_STRETCH) {
+            f32 su = p->span[0] > 1.0f ? p->span[0] : sSize[0], sv = p->span[1] > 1.0f ? p->span[1] : sSize[2];
+            f32 shiftU = floorf(minU / su + 0.001f) * su, shiftV = floorf(minV / sv + 0.001f) * sv;
+            for (j = 0; j < p->n; j++) {
+                tc[j][0] = (p->uv[j][0] - shiftU) * (TC_PER_TEXTURE / su);
+                tc[j][1] = (p->uv[j][1] - shiftV) * (TC_PER_TEXTURE / sv);
+            }
+        } else {
+            f32 ru = 256.0f * sTexU, rv = 256.0f * sTexV;
+            f32 shiftU = floorf(minU / ru) * ru, shiftV = floorf(minV / rv) * rv;
+            for (j = 0; j < p->n; j++) {
+                tc[j][0] = (p->uv[j][0] - shiftU) * (TC_PER_UNIT / sTexU);
+                tc[j][1] = (p->uv[j][1] - shiftV) * (TC_PER_UNIT / sTexV);
+            }
+        }
+    } else if (sTexMode == TEX_STRETCH) {
+        // the block's bounds: x and z around its middle, y from its bottom
+        f32 lo[3] = { -sSize[0] / 2, 0, -sSize[2] / 2 };
+        for (j = 0; j < p->n; j++) {
+            f32 vv = flipV ? lo[va] + sSize[va] - p->v[j][va] : p->v[j][va] - lo[va];
+            tc[j][0] = (p->v[j][ua] - lo[ua]) * (TC_PER_TEXTURE / sSize[ua]);
+            tc[j][1] = vv * (TC_PER_TEXTURE / sSize[va]);
+        }
+    } else {
+        for (j = 0; j < p->n; j++) {
+            if (p->v[j][ua] < minU) minU = p->v[j][ua];
+            if (p->v[j][va] < minV) minV = p->v[j][va];
+            if (p->v[j][va] > maxV) maxV = p->v[j][va];
+        }
+        for (j = 0; j < p->n; j++) {
+            f32 vv = flipV ? (maxV - p->v[j][va]) : (p->v[j][va] - minV);
+            tc[j][0] = (p->v[j][ua] - minU) * (TC_PER_UNIT / sTexU);
+            tc[j][1] = vv * (TC_PER_UNIT / sTexV);
+        }
+    }
+}
+
+// The part of polygon p on one side of uv[axis] = at (keepBelow: uv <= at), into out.
+static void clip_uv(const struct Poly *p, struct Poly *out, s32 axis, f32 at, s32 keepBelow) {
+    s32 i, k;
+    *out = *p;
+    out->n = 0;
+    for (i = 0; i < p->n; i++) {
+        s32 j = (i + 1) % p->n;
+        f32 di = keepBelow ? at - p->uv[i][axis] : p->uv[i][axis] - at;
+        f32 dj = keepBelow ? at - p->uv[j][axis] : p->uv[j][axis] - at;
+        if (di >= 0 && out->n < MAX_POLY_VERTS) {
+            memcpy(out->v[out->n], p->v[i], sizeof(p->v[i]));
+            memcpy(out->uv[out->n], p->uv[i], sizeof(p->uv[i]));
+            memcpy(out->vn[out->n], p->vn[i], sizeof(p->vn[i]));
+            out->n++;
+        }
+        if (((di >= 0) != (dj >= 0)) && out->n < MAX_POLY_VERTS) {
+            f32 t = di / (di - dj);
+            for (k = 0; k < 3; k++) {
+                out->v[out->n][k] = p->v[i][k] + (p->v[j][k] - p->v[i][k]) * t;
+                out->vn[out->n][k] = p->vn[i][k] + (p->vn[j][k] - p->vn[i][k]) * t;
+            }
+            for (k = 0; k < 2; k++) {
+                out->uv[out->n][k] = p->uv[i][k] + (p->uv[j][k] - p->uv[i][k]) * t;
+            }
+            out->uv[out->n][axis] = at;
+            out->n++;
+        }
+    }
+}
+
+static f32 poly_area(const struct Poly *p) {
+    f32 s[3] = { 0, 0, 0 };
+    s32 i;
+    for (i = 1; i + 1 < p->n; i++) {
+        f32 ax = p->v[i][0] - p->v[0][0], ay = p->v[i][1] - p->v[0][1], az = p->v[i][2] - p->v[0][2];
+        f32 bx = p->v[i + 1][0] - p->v[0][0], by = p->v[i + 1][1] - p->v[0][1], bz = p->v[i + 1][2] - p->v[0][2];
+        s[0] += ay * bz - az * by;
+        s[1] += az * bx - ax * bz;
+        s[2] += ax * by - ay * bx;
+    }
+    return sqrtf(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]) / 2;
+}
+
+// A smaller texture repeats more often than the coordinates can count on a big face: such faces
+// are cut into pieces of SPLIT_REPEATS repeats (only with a texture size of its own: the usual
+// size fits every block the inspector makes).
+static void split_long_polys(void) {
+    s32 i, count = sGfxPolyCount, out = 0;
+    f32 cu = SPLIT_REPEATS * 256.0f * sTexU, cv = SPLIT_REPEATS * 256.0f * sTexV;
+    if (sTexMode != TEX_REPEAT || (sTexU == 1.0f && sTexV == 1.0f)) {
+        return;
+    }
+    for (i = 0; i < count; i++) {
+        struct Poly *p = &sGfxPolys[i];
+        f32 tc[MAX_POLY_VERTS][2], lo[2] = { 1e9f, 1e9f }, hi[2] = { -1e9f, -1e9f };
+        s32 j, a, b, a0, a1, b0, b1;
+        poly_tc(p, tc);
+        for (j = 0; j < p->n; j++) {
+            if (tc[j][0] < lo[0]) lo[0] = tc[j][0];
+            if (tc[j][0] > hi[0]) hi[0] = tc[j][0];
+            if (tc[j][1] < lo[1]) lo[1] = tc[j][1];
+            if (tc[j][1] > hi[1]) hi[1] = tc[j][1];
+        }
+        if (p->n > 4 || (hi[0] <= TC_LIMIT && hi[1] <= TC_LIMIT && lo[0] >= -TC_LIMIT && lo[1] >= -TC_LIMIT)) {
+            continue;
+        }
+        // its coordinates in world units, as poly_tc gives them (so the pieces stay in phase)
+        if (!p->hasUV) {
+            for (j = 0; j < p->n; j++) {
+                p->uv[j][0] = tc[j][0] / (TC_PER_UNIT / sTexU);
+                p->uv[j][1] = tc[j][1] / (TC_PER_UNIT / sTexV);
+            }
+            p->hasUV = TRUE;
+        }
+        lo[0] = lo[1] = 1e9f;
+        hi[0] = hi[1] = -1e9f;
+        for (j = 0; j < p->n; j++) {
+            if (p->uv[j][0] < lo[0]) lo[0] = p->uv[j][0];
+            if (p->uv[j][0] > hi[0]) hi[0] = p->uv[j][0];
+            if (p->uv[j][1] < lo[1]) lo[1] = p->uv[j][1];
+            if (p->uv[j][1] > hi[1]) hi[1] = p->uv[j][1];
+        }
+        a0 = (s32) floorf(lo[0] / cu);
+        a1 = (s32) ceilf(hi[0] / cu);
+        b0 = (s32) floorf(lo[1] / cv);
+        b1 = (s32) ceilf(hi[1] / cv);
+        for (a = a0; a < a1; a++) {
+            for (b = b0; b < b1; b++) {
+                struct Poly q1, q2;
+                clip_uv(p, &q1, 0, a * cu, FALSE);
+                clip_uv(&q1, &q2, 0, (a + 1) * cu, TRUE);
+                clip_uv(&q2, &q1, 1, b * cv, FALSE);
+                clip_uv(&q1, &q2, 1, (b + 1) * cv, TRUE);
+                if (q2.n >= 3 && poly_area(&q2) > 0.5f && sGfxPolyCount < MAX_POLYS - 1) {
+                    sGfxPolys[sGfxPolyCount++] = q2;
+                }
+            }
+        }
+        p->n = 0; // replaced by its pieces
+    }
+    for (i = 0; i < sGfxPolyCount; i++) {
+        if (sGfxPolys[i].n > 0) {
+            if (out != i) {
+                sGfxPolys[out] = sGfxPolys[i];
+            }
+            out++;
+        }
+    }
+    sGfxPolyCount = out;
+}
 
 static u8 sAlpha = 255;
 
@@ -830,33 +1061,10 @@ static Gfx *emit_group(Gfx *g, struct StudioMesh *m, s32 *vi, s32 group, const u
             chunkStart = *vi;
         }
         {
-            f32 n[3], minU = 1e9f, minV = 1e9f, maxV = -1e9f, shiftU = 0, shiftV = 0;
-            s32 ua, va, flipV;
+            f32 n[3], tc[MAX_POLY_VERTS][2];
             u8 col[3];
             poly_normal(p, n);
-            // planar mapping on the dominant axis; side faces keep "up" up
-            if (fabsf(n[1]) >= fabsf(n[0]) && fabsf(n[1]) >= fabsf(n[2])) {
-                ua = 0; va = 2; flipV = FALSE;
-            } else if (fabsf(n[0]) > fabsf(n[2])) {
-                ua = 2; va = 1; flipV = TRUE;
-            } else {
-                ua = 0; va = 1; flipV = TRUE;
-            }
-            if (p->hasUV) {
-                // given coordinates: shifted by whole repeats only, so neighbours stay in phase
-                for (j = 0; j < p->n; j++) {
-                    if (p->uv[j][0] < minU) minU = p->uv[j][0];
-                    if (p->uv[j][1] < minV) minV = p->uv[j][1];
-                }
-                shiftU = floorf(minU / 256.0f) * 256.0f;
-                shiftV = floorf(minV / 256.0f) * 256.0f;
-            } else {
-                for (j = 0; j < p->n; j++) {
-                    if (p->v[j][ua] < minU) minU = p->v[j][ua];
-                    if (p->v[j][va] < minV) minV = p->v[j][va];
-                    if (p->v[j][va] > maxV) maxV = p->v[j][va];
-                }
-            }
+            poly_tc(p, tc);
             block_shade(n, r, gr, b, col);
             for (j = 0; j < p->n; j++) {
                 Vtx *v = &vtx[*vi + j];
@@ -865,14 +1073,8 @@ static Gfx *emit_group(Gfx *g, struct StudioMesh *m, s32 *vi, s32 group, const u
                 v->v.ob[1] = (s16) p->v[j][1];
                 v->v.ob[2] = (s16) p->v[j][2];
                 v->v.flag = p->n; // polygon size, read back when the chunk is flushed
-                if (p->hasUV) {
-                    v->v.tc[0] = clamp_tc((p->uv[j][0] - shiftU) * TC_PER_UNIT);
-                    v->v.tc[1] = clamp_tc((p->uv[j][1] - shiftV) * TC_PER_UNIT);
-                } else {
-                    f32 vv = flipV ? (maxV - p->v[j][va]) : (p->v[j][va] - minV);
-                    v->v.tc[0] = clamp_tc((p->v[j][ua] - minU) * TC_PER_UNIT);
-                    v->v.tc[1] = clamp_tc(vv * TC_PER_UNIT);
-                }
+                v->v.tc[0] = clamp_tc(tc[j][0]);
+                v->v.tc[1] = clamp_tc(tc[j][1]);
                 if (p->smooth) {
                     block_shade_smooth(p->vn[j], r, gr, b, col);
                 }
@@ -948,6 +1150,12 @@ static struct StudioMesh *make_mesh(struct MeshKey *key) {
     u8 r = (key->color >> 16) & 0xFF, gr = (key->color >> 8) & 0xFF, b = key->color & 0xFF;
     u8 painted[64];
 
+    sTexMode = key->texMode;
+    sTexU = key->texU / 1000.0f;
+    sTexV = key->texV / 1000.0f;
+    sSize[0] = key->sx;
+    sSize[1] = key->sy;
+    sSize[2] = key->sz;
     build_shape(key);
     memset(painted, 0, sizeof(painted));
     for (i = 0; i < sColPolyCount; i++) {
@@ -956,6 +1164,9 @@ static struct StudioMesh *make_mesh(struct MeshKey *key) {
     }
     for (i = 0; i < sGfxPolyCount; i++) {
         orient_outward(&sGfxPolys[i]);
+    }
+    split_long_polys();
+    for (i = 0; i < sGfxPolyCount; i++) {
         nv += sGfxPolys[i].n;
         if (sGfxPolys[i].mat >= 0 && sGfxPolys[i].mat < 64 && !painted[sGfxPolys[i].mat]) {
             painted[sGfxPolys[i].mat] = 1;
@@ -1216,6 +1427,25 @@ void studio_blocks_relight(void) {
     }
 }
 
+// The pillar sides and texture settings of the block the next studio_spawn_block makes (then back
+// to the defaults): sides 3..32 (0: 24), mode 0 repeat / 1 stretch, su and sv the texture's size
+// when it repeats (1 = 32 px per 256 units, the default; 0.1..16).
+static s32 sNextSides, sNextTexMode;
+static f32 sNextTexU = 1.0f, sNextTexV = 1.0f;
+EMSCRIPTEN_KEEPALIVE
+void studio_block_texture(s32 sides, s32 mode, f32 su, f32 sv) {
+    sNextSides = sides;
+    sNextTexMode = mode == TEX_STRETCH ? TEX_STRETCH : TEX_REPEAT;
+    sNextTexU = su;
+    sNextTexV = sv;
+}
+static s32 tex_scale_key(f32 v) {
+    if (!(v > 0)) return 1000; // (also NaN)
+    if (v < 0.1f) v = 0.1f;
+    if (v > 16.0f) v = 16.0f;
+    return (s32) lroundf(v * 1000.0f);
+}
+
 // The heights (s16 offsets above the block's top, (n+1)^2) and painted materials (material + 1
 // per cell, 0 = unpainted; may be NULL) of the terrain patch the next studio_spawn_block makes.
 EMSCRIPTEN_KEEPALIVE
@@ -1275,6 +1505,14 @@ s32 studio_spawn_block(s32 shape, f32 sx, f32 sy, f32 sz, s32 steps, s32 top, s3
     key.surface = surface;
     key.color = color & 0xFFFFFF;
     key.translucent = (flags & 4) != 0;
+    key.sides = key.shape == SHAPE_CYLINDER
+        ? (sNextSides >= PILLAR_SIDES_MIN && sNextSides <= PILLAR_SIDES_MAX ? sNextSides : PILLAR_SIDES_DEFAULT) : 0;
+    key.texMode = sNextTexMode;
+    key.texU = key.texMode == TEX_STRETCH ? 1000 : tex_scale_key(sNextTexU);
+    key.texV = key.texMode == TEX_STRETCH ? 1000 : tex_scale_key(sNextTexV);
+    sNextSides = 0;
+    sNextTexMode = TEX_REPEAT;
+    sNextTexU = sNextTexV = 1.0f;
     if (key.shape == SHAPE_TERRAIN) {
         // the heights studio_block_patch gave (flat without them); steps is the grid size
         s32 i, n = sPatchN > 0 ? sPatchN : (steps >= 2 && steps <= PATCH_MAX ? steps : PATCH_DEFAULT), hi = 0;

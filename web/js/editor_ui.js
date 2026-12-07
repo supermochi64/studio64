@@ -1,5 +1,5 @@
 // Library (blocks, objects, structures) and inspector panels for build mode.
-import { SHAPE_NAMES, MATERIALS, PRESETS, GENERATORS, SURFACES, SURFACE_LABELS, STAIR_SHAPES, TERRAIN_SHAPE, blockDefaults, yawToDeg, degToYaw } from './generators.js';
+import { SHAPE_NAMES, MATERIALS, PRESETS, GENERATORS, SURFACES, SURFACE_LABELS, STAIR_SHAPES, TERRAIN_SHAPE, PILLAR_SIDES, TEX_SCALE, texScaleOf, blockDefaults, yawToDeg, degToYaw } from './generators.js';
 import { SKIES, Terrain, terrainFromImage, resamplePatch, PATCH_MAX } from './terrain.js';
 import { GAME_SONGS } from './music.js';
 import { loadPictures, objectPicture, objectPictureIds, blockPicture } from './pictures.js';
@@ -523,6 +523,7 @@ export class EditorUI {
         <label><i class="ax">H</i><input type="number" data-b="sy" value="${block.sy}" step="25"></label>
         <label><i class="ax">D</i><input type="number" data-b="sz" value="${block.sz}" step="25"></label></div>
         ${STAIR_SHAPES.has(block.shape) ? `<div class="xyz two"><label><i class="ax">Steps</i><input type="number" data-b="steps" value="${block.steps}" min="1" max="24"></label></div>` : ''}
+        ${block.shape === 3 ? `<div class="xyz two"><label title="Sides around the pillar: 3 is a triangle, 4 a square post, 6 a hexagon, 24 (the default) looks round"><i class="ax">Sides</i><input type="number" data-b="sides" value="${block.sides ?? PILLAR_SIDES[2]}" min="${PILLAR_SIDES[0]}" max="${PILLAR_SIDES[1]}"></label></div>` : ''}
         ${block.shape === TERRAIN_SHAPE ? `<div class="xyz two"><label title="Cells along each side: more is finer to sculpt"><i class="ax">Grid</i><input type="number" data-b="steps" value="${block.steps}" min="2" max="${PATCH_MAX}"></label></div>
           <div class="insp-row"><button class="btn sm" data-act="sculpt" title="Raise, lower, smooth, flatten and paint it with the terrain brushes">Sculpt it</button>
           <button class="btn sm" data-act="flatpatch" title="Back to a flat top">Make flat</button></div>` : ''}</div>`;
@@ -530,7 +531,8 @@ export class EditorUI {
         <button class="mat big" data-matpick="top" title="Top"><img alt="" src="${this.swatch(block.top)}"><span>Top</span></button>
         <button class="mat big" data-matpick="side" title="Sides"><img alt="" src="${this.swatch(block.side, true)}"><span>Sides</span></button>
         <label class="color-pick">Tint<input type="color" data-b="color" value="#${(block.color ?? 0xffffff).toString(16).padStart(6, '0')}"></label></div>
-        <div class="mat-pop" hidden></div></div>`;
+        <div class="mat-pop" hidden></div>
+        ${this.textureFitHtml(block)}</div>`;
       const surfKey = Object.entries(SURFACES).find(([, v]) => v === block.surface)?.[0] || 'normal';
       html += `<div class="insp-sec"><div class="insp-label">Collision</div>
         <select data-b="surface">${Object.entries(SURFACE_LABELS).map(([k, v]) => `<option value="${k}" ${k === surfKey ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
@@ -559,6 +561,39 @@ export class EditorUI {
     this.wireInspector(box, sel, pose);
     if (rec?.asset && this.assetInspector) this.assetInspector.wire(box, sel, rec);
     if (worldRec) this.worldInspector.wire(box, sel, rec);
+  }
+
+  // How the texture covers the block: repeating at a size (width and height, kept in ratio unless
+  // unlinked) or stretched over it once.
+  textureFitHtml(block) {
+    const stretch = block.texMode === 'stretch';
+    const u = block.texScale ?? 1, linked = block.texScaleV == null, v = block.texScaleV ?? u;
+    return `<div class="tex-fit"><div class="insp-label">Texture</div>
+      <div class="seg wide"><button class="seg-btn${stretch ? '' : ' active'}" data-texmode="repeat" title="The texture repeats over the block at its size">Repeat</button><button class="seg-btn${stretch ? ' active' : ''}" data-texmode="stretch" title="The texture spans the block once in each direction">Stretch</button></div>
+      ${stretch ? '' : `<div class="xyz two"><label title="The texture's width: 2 is twice as big (half as many repeats), 0.5 half as big"><i class="ax">W ×</i><input type="number" data-tex="u" value="${u}" min="${TEX_SCALE[0]}" max="${TEX_SCALE[1]}" step="0.25"></label>
+      <label title="The texture's height"><i class="ax">H ×</i><input type="number" data-tex="v" value="${v}" min="${TEX_SCALE[0]}" max="${TEX_SCALE[1]}" step="0.25"></label></div>
+      <div class="checks"><label title="Width and height change together"><input type="checkbox" data-texlink ${linked ? 'checked' : ''}> Keep ratio</label></div>`}
+      </div>`;
+  }
+
+  wireTextureFit(box, sel, pose) {
+    const ed = this.editor;
+    const set = (fields, what = 'texture') => ed.updateSelected({ block: fields }, `Changed ${sel.name} ${what}`);
+    box.querySelectorAll('[data-texmode]').forEach((b) => {
+      b.onclick = () => set({ texMode: b.dataset.texmode === 'stretch' ? 'stretch' : undefined });
+    });
+    box.querySelectorAll('input[data-tex]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const v = texScaleOf(inp.value);
+        if (v === undefined) { this.renderInspector(ed.sel); return; } // empty or not a size: keep it
+        const linked = pose.block.texScaleV == null;
+        if (linked) set({ texScale: v, texScaleV: undefined });
+        else set(inp.dataset.tex === 'u' ? { texScale: v } : { texScaleV: v });
+      });
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); e.stopPropagation(); });
+    });
+    const link = box.querySelector('[data-texlink]');
+    if (link) link.onchange = () => set(link.checked ? { texScaleV: undefined } : { texScaleV: pose.block.texScale ?? 1 });
   }
 
   wireInspector(box, sel, pose) {
@@ -613,11 +648,13 @@ export class EditorUI {
           for (const key of ['hm', 'pm']) if (!f[key]) delete block[key];
           ed.updateSelected({ block }, `Changed ${sel.name} grid`);
           return;
-        } else v = Math.round(Math.max(k === 'steps' ? 1 : 10, Math.min(k === 'steps' ? 24 : 8000, Number(v))));
+        } else if (k === 'sides') v = Math.round(Math.max(PILLAR_SIDES[0], Math.min(PILLAR_SIDES[1], Number(v))));
+        else v = Math.round(Math.max(k === 'steps' ? 1 : 10, Math.min(k === 'steps' ? 24 : 8000, Number(v))));
         ed.updateSelected({ block: { [k]: v } }, `Changed ${sel.name}`);
       });
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); e.stopPropagation(); });
     });
+    this.wireTextureFit(box, sel, pose);
     box.querySelectorAll('[data-flag]').forEach((cb) => {
       cb.onchange = () => {
         const bit = Number(cb.dataset.flag);

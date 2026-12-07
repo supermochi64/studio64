@@ -70,7 +70,26 @@ export function blockDefaults(b = {}) {
     color: typeof b.color === 'string' ? parseInt(b.color.replace('#', ''), 16) : (b.color ?? 0xffffff),
     // a terrain patch's sculpted heights and paint (terrain.js patchOf)
     ...(b.hm ? { hm: b.hm } : {}), ...(b.pm ? { pm: b.pm } : {}),
+    // only when given (older blocks have none: a 24-sided pillar, the texture repeating at its size)
+    ...blockTexture(b),
   };
+}
+
+// Pillar sides and the texture's fit: { sides } (3..32, default 24), { texMode: 'stretch' } (the
+// texture spans the block once) or the repeating texture's size { texScale, texScaleV } (1 = 32
+// pixels per 256 units; texScaleV only when its height differs from its width).
+export const PILLAR_SIDES = [3, 32, 24];
+export const TEX_SCALE = [0.1, 16];
+export const texScaleOf = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Math.max(TEX_SCALE[0], Math.min(TEX_SCALE[1], Number(v))) * 1000) / 1000 : undefined);
+// (the build tools name them tex_mode, tex_scale, tex_scale_v: those win over the record's own)
+function blockTexture(b) {
+  const out = {};
+  if (b.sides != null && Number.isFinite(Number(b.sides))) out.sides = Math.round(Math.max(PILLAR_SIDES[0], Math.min(PILLAR_SIDES[1], Number(b.sides))));
+  if ((b.tex_mode ?? b.texMode) === 'stretch') out.texMode = 'stretch';
+  const u = texScaleOf(b.tex_scale ?? b.texScale), v = texScaleOf(b.tex_scale_v ?? (b.tex_scale !== undefined ? undefined : b.texScaleV));
+  if (u !== undefined) out.texScale = u;
+  if (v !== undefined) out.texScaleV = v;
+  return out;
 }
 
 export function blockName(block) {

@@ -496,6 +496,8 @@ kbd {
 .unit { color: var(--faint); font-size: 12px; }
 .mono { font-family: var(--mono) !important; font-size: 12px !important; }
 .mat-pair { display: flex; gap: 8px; align-items: flex-end; }
+.tex-fit { margin-top: 12px; }
+.tex-fit .seg.wide { margin-bottom: 0; }
 .mat.big { width: 58px; aspect-ratio: auto; display: flex; flex-direction: column; gap: 3px; border: 1px solid var(--border-2); padding: 3px; background: var(--panel); }
 .mat.big img { height: 50px; }
 .mat.big span { font-size: 10.5px; color: var(--muted); }

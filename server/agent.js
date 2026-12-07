@@ -41,6 +41,14 @@ const where = z.object({
   snap: z.boolean().optional().describe('snap to the ground (default true)'),
 }).describe('where to put it');
 
+// A block's pillar sides and texture fit (build and modify; web/js/generators.js blockTexture)
+const blockLook = {
+  sides: z.number().optional().describe('pillar: number of sides, 3-32 (default 24, looks round; 4 = square post, 6 = hexagon)'),
+  tex_mode: z.enum(['repeat', 'stretch']).optional().describe('repeat (default): the texture tiles at its size; stretch: it spans the block once in each direction (no tiling, e.g. one picture over a wall)'),
+  tex_scale: z.number().optional().describe('repeat: texture size, 0.1-16 (1 = default 32 px per 256 units; 2 = twice as big, fewer repeats; 0.5 = smaller). Sets width and height unless tex_scale_v is given'),
+  tex_scale_v: z.number().optional().describe('repeat: texture height when it differs from its width (e.g. tall castle walls: tex_scale 1, tex_scale_v 3)'),
+};
+
 // The sound studio's data: the instrument sets, the game's sounds, the synth presets.
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
 let sSets = null, sGameSounds = null;
@@ -270,6 +278,7 @@ export class Agent {
           surface: z.enum(['normal', 'not_slippery', 'slippery', 'ice', 'lava', 'hangable', 'hard', 'death', 'vanish_wall']).optional(),
           color: z.string().optional().describe('tint like #ff8080'), invisible: z.boolean().optional(), no_collision: z.boolean().optional(),
           pitch_deg: z.number().optional(), roll_deg: z.number().optional(),
+          ...blockLook,
         }).optional().describe('for kind=block'),
         params: z.record(z.string(), z.any()).optional().describe('structure options: stairs {width,height,steps,depth,material}; spiral {radius,steps,rise,turn,width,material,pillar}; wall_climb {ledges,rise,spread,width,depth,material}; bridge {width,thickness,planks,material}; path {count,gap,rise,size,wiggle,material}; tower {floors,size,floorHeight,material}'),
         to: z.object({ x: z.number(), y: z.number().optional(), z: z.number() }).optional().describe('bridge end point'),
@@ -292,6 +301,7 @@ export class Agent {
             steps: z.number().optional(), material: z.string().optional(), top: z.string().optional(), side: z.string().optional(),
             surface: z.enum(['normal', 'not_slippery', 'slippery', 'ice', 'lava', 'hangable', 'hard', 'death', 'vanish_wall']).optional(),
             color: z.string().optional(), invisible: z.boolean().optional(), no_collision: z.boolean().optional(),
+            ...blockLook,
           }).optional(),
         }),
       }, card('modify', () => 'Changing an object', async (a) => {

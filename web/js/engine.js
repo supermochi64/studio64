@@ -235,6 +235,11 @@ export class Engine {
     if (o.block) {
       const b = o.block;
       if ((b.shape | 0) === 9 && (b.hm || b.pm) && M._studio_block_patch) this._blockPatch(b);
+      // pillar sides and the texture's fit (generators.js blockTexture); without them the defaults
+      if ((b.sides || b.texMode || b.texScale || b.texScaleV) && M._studio_block_texture) {
+        const u = Number(b.texScale) || 1;
+        M._studio_block_texture(b.sides | 0, b.texMode === 'stretch' ? 1 : 0, u, Number(b.texScaleV) || u);
+      }
       return M._studio_spawn_block(b.shape | 0, b.sx, b.sy, b.sz, b.steps | 0, b.top | 0, b.side ?? b.top ?? 0,
         b.surface | 0, b.flags | 0, b.color ?? 0xffffff, o.x, o.y, o.z, o.yaw | 0, o.pitch | 0, o.roll | 0, o.uid);
     }

@@ -11,6 +11,7 @@ changed and deleted. Press `Tab` again to play.
 - [Block shapes](#block-shapes)
 - [Selecting and changing things](#selecting-and-changing-things)
 - [The inspector](#the-inspector)
+- [Textures on blocks](#textures-on-blocks)
 - [The build bar](#the-build-bar)
 - [Original level objects](#original-level-objects)
 - [Saving and undo](#saving-and-undo)
@@ -59,7 +60,7 @@ right-click or `Esc` stops.
 | **Box** (also platform, ledge, wall, big floor) | A box of any size |
 | **Ramp** | Rises toward its far side (+Z before you turn it) |
 | **Stairs** | Steps up toward its far side; Mario walks up them (their collision is a grippy ramp through the steps) |
-| **Pillar** | A round column, 24 sides; the texture wraps around it at the same size as on a box |
+| **Pillar** | A column of 3 to 32 sides (24, round, unless you set **Sides**: 4 is a square post, 6 a hexagon, 8 an octagon); the texture wraps around it at the same size as on a box. Up to 12 sides a flat side faces the front, and every pillar fills its block's width and depth. Its collision has the same sides |
 | **Inner ramp**, **Outer ramp** | Ramp corners. The outer one goes around a convex corner (a plateau's corner: it rises to one high corner), the inner one fills a concave corner (two ramps meeting inside an L). Each continues a ramp on two sides without a step, the texture turned with each ramp |
 | **Inner stairs**, **Outer stairs** | The same for stairs: steps that turn the corner, mitred on the diagonal |
 | **Sphere** | A ball (an ellipsoid when its sizes differ). Mario stands and runs on its top and slides off its sides |
@@ -116,8 +117,9 @@ to place again anywhere. Details: [Objects](objects.md#scene-panel-multi-select-
 When something is selected, the inspector replaces the library on the left:
 
 - **Position, rotation and size** as numbers.
-- For blocks: **shape** (the ten shapes as buttons; hover one for its name), **material** and **tint**, **steps** for
-  stairs and stairs corners, **grid** for terrain patches, and **collision**:
+- For blocks: **shape** (the ten shapes as buttons; hover one for its name), **material** and **tint**,
+  the **texture** fit (see [Textures on blocks](#textures-on-blocks)), **steps** for stairs and
+  stairs corners, **sides** for pillars, **grid** for terrain patches, and **collision**:
   the surface (normal, grippy, slippery, ice, lava, hangable ceiling, hard, death floor,
   vanish-cap wall), *Invisible* and *No collision*.
 - For objects: friendly choices where they matter (which star, what is in a `!` box, a Goomba's
@@ -128,6 +130,19 @@ When something is selected, the inspector replaces the library on the left:
 - **Make it talk**: any Toad, sign or character can say one of your dialogs. See [Story](story.md).
 - For doors, pipes and warps: where they lead (**Link…**) and what they need (stars, a key).
   See [World](world.md#warps).
+
+## Textures on blocks
+
+A block's material shows as a 32×32 texture. Under **Texture** in the inspector:
+
+| Setting | |
+|---|---|
+| **Repeat** (the default) | The texture tiles over the block, lined up with its neighbours. **W ×** and **H ×** set its size: 1 is the usual (a repeat every 256 units), 2 twice as big, 0.5 half (0.1 to 16). With **Keep ratio** both change together; untick it to stretch the texture one way only, like H × 3 on a tall castle wall so its bricks don't get tiny |
+| **Stretch** | The texture spans the block once in each direction, whatever its size: one picture over a wall, a sign, a painting. On a pillar or a sphere it goes around once |
+
+The collision never changes with the texture. A very big face with a small texture is drawn in
+pieces (the N64 counts at most 32 repeats across one triangle), which you don't see. Claude's
+`build` and `modify` tools set the same with `sides`, `tex_mode`, `tex_scale` and `tex_scale_v`.
 
 ## The build bar
 
