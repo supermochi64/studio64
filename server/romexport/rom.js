@@ -18,6 +18,7 @@ import { buildStory } from './story.js';
 import { getEntry, catalog } from '../catalog.js';
 import { encodeSong, replacements } from '../../web/js/music.js';
 import { MARIO_PARTS, lightTable } from '../../web/js/mario_look.js';
+import { objectLightBytes } from '../../web/js/object_light.js';
 import { OVERLAYS } from './overlays.js';
 import { designBook, encode } from './vadpcm.js';
 import { customSoundBits, customSoundRefs } from '../../web/js/sfx.js';
@@ -731,6 +732,7 @@ export function buildRom(kit, project, dumps, { title, calls = new Map(), object
   // flags: no castle intro when the hack starts in its own level; Mario's beta voice
   info.writeUInt16BE((hub || start ? 1 : 0) | (project.audio?.beta ? 2 : 0), 10);
   marioLook(project.assets?.mario).copy(info, 0xE00);
+  Buffer.from(objectLightBytes(project.assets?.objectLight)).copy(info, 0xE40); // the game's objects' lighting (#15)
   const mask = [0, 0];
   for (const lv of plan.levels) if (!lv.vanilla) mask[lv.levelNum >> 5] |= 1 << (lv.levelNum & 31);
   info.writeUInt32BE(mask[0] >>> 0, 12);

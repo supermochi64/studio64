@@ -744,6 +744,8 @@ static s32 studio_is_menu_area(void) {
 }
 
 s16 gStudioAreaMusic;
+void studio_object_light_area(void);  // object_light.c
+void studio_object_light_frame(void);
 
 void studio_on_area_load(void) {
     extern s32 studio_title_area_load(void);
@@ -752,6 +754,7 @@ void studio_on_area_load(void) {
     }
     sRemovalCount = 0;
     studio_flow_area_load();
+    studio_object_light_area(); // the objects' lighting (object_light.c)
     gStudioInIntro = FALSE;
     gStudioAreaMusic = gCurrentArea->musicParam2; // before the page picks other music
     studio_terrain_reset();
@@ -774,6 +777,7 @@ void studio_frame(void) {
     studio_story_frame();
     studio_objects_frame(); // gameplay rules (rules.c)
     studio_tokyo_frame();   // Shoggoth World's Tokyo: scrolling textures, its collision (shoggoth/tokyo.c)
+    studio_object_light_frame(); // the objects' lighting: new models, the sun as the camera turns (object_light.c)
     if (gCurrentArea != NULL) {
         studio_apply_removals(TRUE);
     }

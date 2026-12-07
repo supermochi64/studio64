@@ -4,7 +4,7 @@
 // are used (project.assets). Wired in by routes/assets.js.
 //
 //   GET    /api/projects/:id/assets               metadata
-//   PATCH  /api/projects/:id/assets               { set: { models | textures | materials | skies | mario: value } }
+//   PATCH  /api/projects/:id/assets               { set: { models | textures | materials | skies | mario | objectLight: value } }
 //   POST   /api/projects/:id/assets/files?name=&kind=   raw body -> { id, size }
 //   GET    /api/projects/:id/assets/files/:file
 //   DELETE /api/projects/:id/assets/files/:file
@@ -14,7 +14,7 @@ import crypto from 'node:crypto';
 import * as projectsLib from './projects.js';
 
 export const LIMITS = { file: 32 * 1024 * 1024, project: 400 * 1024 * 1024, files: 4000 };
-const FIELDS = ['models', 'textures', 'materials', 'skies', 'mario'];
+const FIELDS = ['models', 'textures', 'materials', 'skies', 'mario', 'objectLight'];
 const MIME = { model: 'application/octet-stream', png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' };
 
 export function assetsOf(p) {
@@ -55,7 +55,7 @@ function readRaw(req, limit) {
 
 const projectBytes = (a) => Object.values(a.files).reduce((s, f) => s + (f.size || 0), 0);
 
-const SUMMARY = { models: 'Changed imported models', textures: 'Changed game textures', materials: 'Changed block materials', skies: 'Changed the sky', mario: 'Changed Mario\'s colours' };
+const SUMMARY = { models: 'Changed imported models', textures: 'Changed game textures', materials: 'Changed block materials', skies: 'Changed the sky', mario: 'Changed Mario\'s colours', objectLight: 'Changed how objects are lit' };
 
 // Change metadata fields and tell everyone on the project. Each changed field is one undo step
 // (projects.recordProjectChange; quick changes of one field in a row merge).
@@ -63,7 +63,7 @@ export function setAssets(project, set, { projects, hub, by = null, summary = nu
   const a = assetsOf(project);
   for (const k of FIELDS) {
     if (!set || !(k in set)) continue;
-    if (record && JSON.stringify(a[k]) !== JSON.stringify(set[k])) projectsLib.recordProjectChange(project, ['assets', k], a[k], summary || SUMMARY[k], { by, merge: k === 'mario' ? 2500 : 0 }); // (colour sliders merge; models, textures, skies are single steps)
+    if (record && JSON.stringify(a[k]) !== JSON.stringify(set[k])) projectsLib.recordProjectChange(project, ['assets', k], a[k], summary || SUMMARY[k], { by, merge: k === 'mario' || k === 'objectLight' ? 2500 : 0 }); // (colour sliders merge; models, textures, skies are single steps)
     a[k] = set[k];
   }
   projects.save(project);
