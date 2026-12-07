@@ -751,7 +751,7 @@ function toast(text, ic = 'sparkles') {
   if (kind === 'err') { const x = el('button', 'toast-x', icon('x', 'sm')); x.setAttribute('aria-label', 'Dismiss'); x.onclick = bye; t.appendChild(x); }
   box.appendChild(t);
   while (box.children.length > 3) box.firstChild.remove();
-  setTimeout(bye, kind === 'err' ? 6000 : 2600);
+  setTimeout(bye, kind === 'err' ? Math.max(6000, String(text).length * 60) : 2600); // (a long error gets time to be read)
 }
 
 // ---------------------------------------------------------------------------

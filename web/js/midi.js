@@ -25,21 +25,34 @@ export function parseMidi(buf) {
   if (tag() !== 'MThd') throw new Error('Not a MIDI file');
   pos += 4;
   const hlen = u32(), hstart = pos;
-  const format = u16(), ntracks = u16(), division = u16();
+  const format = u16(); u16(); const division = u16(); // (the track count is not needed: every MTrk chunk is read)
   pos = hstart + hlen;
   if (division & 0x8000) throw new Error('This MIDI file counts time in SMPTE frames: save it with beats (PPQ) instead');
 
   const tempos = [], sigs = [], partMap = new Map(), names = [];
+  // what the file holds, for a "no notes" message that says why (issue #18)
+  const stats = { tracks: 0, events: 0, noteOns: 0, silentNoteOns: 0, sysex: 0 };
   let length = 0;
+  // a chunk tag: four printable letters
+  const isTag = (p) => p + 8 <= d.length && [0, 1, 2, 3].every((i) => d[p + i] >= 0x20 && d[p + i] < 0x7f);
+  // where a track really ends: its stated length when that lands on the next chunk (or the end of
+  // the file), else the next "MTrk" (a writer that put 0 or a wrong length there)
+  const trackEnd = (start, len) => {
+    const stated = start + len;
+    if (len > 0 && (stated === d.length || (stated < d.length && isTag(stated)))) return stated;
+    for (let p = start; p + 4 <= d.length; p++) if (d[p] === 0x4d && d[p + 1] === 0x54 && d[p + 2] === 0x72 && d[p + 3] === 0x6b) return p;
+    return d.length;
+  };
   const part = (track, channel) => {
     const key = `${track}:${channel}`;
     if (!partMap.has(key)) partMap.set(key, { key, track, channel, name: '', program: null, drums: channel === 9, notes: [], volume: null, pan: null });
     return partMap.get(key);
   };
-  for (let ti = 0; ti < ntracks && pos + 8 <= d.length; ti++) {
+  for (let ti = 0; pos + 8 <= d.length; ti++) { // (every track in the file, even past the header's count)
     if (tag() !== 'MTrk') { pos += 4; const l = u32(); pos += l; ti--; continue; } // (unknown chunks are skipped)
     pos += 4;
-    const len = u32(), end = Math.min(d.length, pos + len);
+    const len = u32(), end = trackEnd(pos, len);
+    stats.tracks++;
     let tick = 0, status = 0;
     const on = new Map(); // channel*128+pitch -> [{ tick, v }] (a stack: the same key struck again)
     const varLen = () => { let v = 0, b; do { b = d[pos++]; v = (v << 7) | (b & 0x7f); } while (b & 0x80 && pos < end); return v; };
@@ -56,10 +69,12 @@ export function parseMidi(buf) {
         else if (type === 0x2f) break;
         continue;
       }
-      if (s === 0xf0 || s === 0xf7) { const l = varLen(); pos += l; continue; }
+      if (s === 0xf0 || s === 0xf7) { const l = varLen(); pos += l; stats.sysex++; continue; }
       if (s < 0x80) { pos++; continue; } // (data with no status: broken, skip it)
       const kind = s & 0xf0, ch = s & 0x0f;
       const a = d[pos++], b = kind === 0xc0 || kind === 0xd0 ? 0 : d[pos++];
+      stats.events++;
+      if (kind === 0x90) { if (b > 0) stats.noteOns++; else stats.silentNoteOns++; }
       if (kind === 0x90 && b > 0) {
         const k = ch * 128 + a;
         if (!on.has(k)) on.set(k, []);
@@ -97,7 +112,7 @@ export function parseMidi(buf) {
   const first = tempos.find((t) => t.tick === 0) || tempos[0];
   const sig = sigs.sort((a, b) => a.tick - b.tick)[0];
   return {
-    format, division, length, parts,
+    format, division, length, parts, stats,
     tempo: first ? 60000000 / first.uspq : 120,
     tempoChanges: new Set(tempos.map((t) => t.uspq)).size > 1,
     timeSig: sig ? [sig.num, sig.den] : [4, 4],

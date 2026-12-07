@@ -22,6 +22,13 @@ const ROW_H = 14, KEYS_W = 64, RULER_H = 18;
 // a game sound is its bank and id (what the engine matches; play flags vary)
 const sameSound = (a, b) => ((a ^ b) & 0xf0ff0000) === 0;
 // The most notes sounding at once ({ t, d } on the grid, or a MIDI file's { tick, dur }).
+// Why a MIDI file gave no notes, from what it holds (midi.js parseMidi stats; issue #18)
+function noNotesMessage(name, st = {}) {
+  if (st.silentNoteOns && !st.noteOns) return `${name} has no notes: every note in it is at volume 0`;
+  const what = `${st.tracks || 0} track${st.tracks === 1 ? '' : 's'}${st.events ? `, ${st.events} control events` : ''}`;
+  return `${name} has no notes (${what}, no note events). Music programs export the notes of patterns and MIDI clips, not audio clips or samples: in FL Studio, put the song's patterns in the playlist, then File › Export › MIDI file`;
+}
+
 function peakNotes(notes) {
   const ev = [];
   for (const n of notes) { const t = n.t ?? n.tick, d = n.d ?? n.dur; ev.push([t, 1], [t + Math.max(1, d), -1]); }
@@ -414,7 +421,7 @@ export class SoundUI {
     if (!this.banks.length) return;
     let midi;
     try { midi = parseMidi(await file.arrayBuffer()); } catch (e) { this.toast(`Could not read ${file.name}: ${e.message}`, 'x'); return; }
-    if (!midi.parts.length) { this.toast(`${file.name} has no notes`, 'x'); return; }
+    if (!midi.parts.length) { this.toast(noNotesMessage(file.name, midi.stats), 'x'); return; }
     this.stop();
     const plan = importPlan(midi, this.banks);
     // (the game plays 12 tracks: the parts with the most notes)
