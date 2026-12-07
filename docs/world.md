@@ -134,14 +134,32 @@ hides them); while playing they are invisible.
 | `deathY`, `fallTo` | falling below a height warps like falling off; `fallTo` (a destination) makes it lead to another area instead of costing a life |
 | `camera: { mode, x, y, z, axis, dist }` | default, open, radial, close (indoors), 8dir, behind, slide, boss, fixed (from a point), side (side-scroller along `axis`°), top (top-down) |
 
-The World tab previews sliders live and saves on release.
+**Lighting presets.** Above the fields, *Day*, *Sunset*, *Night* and *Pitch black* fill fog, sun and
+tint (and the sky of a custom level) in one edit, which one Ctrl+Z takes back; every field can be
+tweaked afterwards (the preset's button is marked while the fields still match it). They live in
+`ENV_PRESETS` (`web/js/worldflow.js`):
+
+| preset | sky | fog | light |
+|---|---|---|---|
+| Day | blue sky | off | the game's sun (yaw 45°, pitch 57°), white, ambient 0.42, no tint |
+| Sunset | sunset sky | warm orange, 3000 to 16000 | low warm sun (pitch 14°), ambient 0.34, peach tint |
+| Night | purple sky | off | cold moonlight from above (pitch 40°), ambient 0.2, dark blue tint |
+| Pitch black | black sky | black, 200 to 2600 | dim grey, ambient 0.1, near-black tint |
+
+In an exported ROM the fog covers the level itself but not the objects in it, as in the original
+game ([ROM export](rom-export.md#limits)): in *Pitch black* the level fades into the dark around
+Mario, while enemies, coins and other objects further away stay visible. A sub-area's preset sky
+becomes the level's first area's sky in a ROM (one sky per level).
+
+The World tab previews sliders live and saves on release. An undo or redo of an environment edit
+applies the restored fog and light to the running game (`worldFlow.envChanged()`).
 
 ## Claude's tools
 
 `world_overview`, `add_area` (template, optional door pair), `go_to_area`, `add_warp` (door,
 pipe, painting, zone, arrival, exit, cannon, key; `to`, stars, key, locked, style, picture),
 `link_warp`, `modify_warp`, `add_hazard_zone` (death, camera, water, gas, lava, quicksand),
-`set_environment`, `set_hub` (start, hub, star goal), `lock_door`. Destinations take a level
+`set_environment` (fields, or `preset`: day, sunset, night, pitch_black, with fields on top), `set_hub` (start, hub, star goal), `lock_door`. Destinations take a level
 name/id or original level, an area index or name, a warp uid, a position, or the hub.
 
 ## Engine notes
@@ -156,4 +174,5 @@ name/id or original level, an area index or name, a warp uid, a position, or the
   `geo_studio_envfx`, which draws rain/leaves/bubbles or calls the original.
 - `studio_play_camera` (called from `update_graph_node_camera`) drives side and top cameras and
   sets the camera yaw so the stick follows the view.
-- Debug/tests: `studio_zones_json()`, `studio_env_regions_json()`.
+- Debug/tests: `studio_zones_json()`, `studio_env_regions_json()`, `studio_env_json()` (the fog,
+  tint and light the renderer uses).

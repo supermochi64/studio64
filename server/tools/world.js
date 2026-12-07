@@ -122,7 +122,8 @@ export default ({ tool, z, card, rpc, text, where, opts, project, findCustom, le
       return { summary: `Placed a ${a.kind} zone`, result: text(r) };
     }), opts),
 
-    tool('set_environment', 'The current area\'s environment: fog (on, color "#rrggbb", near/far distances), light (sun yaw/pitch in degrees, sun color, ambient 0-1, tint color for the whole scene: e.g. dark blue for night), weather (none, snow, blizzard, rain, leaves, petals, lava_bubbles, bubbles), ambient sound (wind, howling, waterfall, water, drone, birds, boos, bubbles, sand), death height (falling below it), where falling leads, and the camera mode (open, radial, close, 8dir, behind, slide, boss, fixed, side, top). Pass null to remove a setting.', {
+    tool('set_environment', 'The current area\'s environment: a lighting preset (day: the game\'s sunlight, no fog; sunset: warm low sun, light haze; night: dark blue, no fog; pitch_black: almost no light and thick black fog), which fills fog and light (and the sky in custom levels) in one undoable step and can be combined with the fields below to tweak it; fog (on, color "#rrggbb", near/far distances), light (sun yaw/pitch in degrees, sun color, ambient 0-1, tint color for the whole scene: e.g. dark blue for night), weather (none, snow, blizzard, rain, leaves, petals, lava_bubbles, bubbles), ambient sound (wind, howling, waterfall, water, drone, birds, boos, bubbles, sand), death height (falling below it), where falling leads, and the camera mode (open, radial, close, 8dir, behind, slide, boss, fixed, side, top). Pass null to remove a setting.', {
+      preset: z.enum(['day', 'sunset', 'night', 'pitch_black']).optional().describe('a lighting preset; other fields given here are applied on top'),
       fog: z.object({ on: z.boolean(), color: z.string().optional(), near: z.number().optional(), far: z.number().optional() }).nullable().optional(),
       light: z.object({ yaw: z.number().optional(), pitch: z.number().optional(), color: z.string().optional(), ambient: z.number().optional(), tint: z.string().optional() }).nullable().optional(),
       weather: z.enum(['none', 'snow', 'blizzard', 'rain', 'leaves', 'petals', 'lava_bubbles', 'bubbles', 'snow_water']).optional(),
@@ -137,8 +138,8 @@ export default ({ tool, z, card, rpc, text, where, opts, project, findCustom, le
       if (a.falling_leads_to !== undefined) env.fallTo = a.falling_leads_to ? dest(a.falling_leads_to) : null;
       if (env.fallTo?.here) { const st = await rpc('world_state', {}); Object.assign(env.fallTo, st.here.custom ? { custom: st.here.custom } : { level: st.here.level }); }
       if (env.fallTo) { delete env.fallTo.here; delete env.fallTo.at; }
-      const r = await rpc('world_env', { env, summary: `Environment: ${Object.keys(env).join(', ')}` });
-      return { summary: `Changed ${Object.keys(env).join(', ')}`, result: text(r) };
+      const r = await rpc('world_env', { env, preset: a.preset, summary: a.preset ? `Lighting: ${a.preset.replace('_', ' ')}` : `Environment: ${Object.keys(env).join(', ')}` });
+      return { summary: a.preset ? `Lighting preset ${a.preset}${Object.keys(env).length ? ` + ${Object.keys(env).join(', ')}` : ''}` : `Changed ${Object.keys(env).join(', ')}`, result: text(r) };
     }), opts),
 
     tool('set_hub', 'The hack\'s flow: start (the level/area a new game starts in), hub (stars, deaths and Exit Course return there, in front of the entrance Mario used; it pauses like the castle), star goal (a message when the player has that many stars). Use "here" for the current area; null to go back to the castle.', {

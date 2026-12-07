@@ -572,7 +572,10 @@ export class Studio {
   // Undo/redo and other clients' edits.
   applyOps(ops) {
     const here = this.engine.areaKey();
-    if (ops.reloadArea && (ops.key === here || ops.key === '*')) this.world?.reapply();
+    if (ops.reloadArea && (ops.key === here || ops.key === '*')) {
+      this.worldFlow?.envChanged?.(); // (fog and light first: the terrain is shaded with them)
+      this.world?.reapply();
+    }
     for (const uid of ops.deleteUids || []) this.engine.deleteUid(uid);
     for (const r of ops.restore || []) if (r.key === here) this.engine.spawn(r.record);
     for (const rec of ops.spawn || []) if (ops.key === here) this.engine.spawn(rec);

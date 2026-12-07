@@ -620,6 +620,21 @@ void studio_env_light(f32 yawDeg, f32 pitchDeg, s32 rgb, f32 ambient) {
     }
 }
 
+#ifdef TARGET_WEB
+// What the renderer uses right now (tests): fog, tint, sun direction and colour, ambient.
+EMSCRIPTEN_KEEPALIVE
+const char *studio_env_json(void) {
+    static char buf[400];
+    snprintf(buf, sizeof(buf),
+             "{\"fog\":%d,\"fogColor\":[%.3f,%.3f,%.3f],\"fogNear\":%.1f,\"fogFar\":%.1f,\"tint\":%d,\"tintColor\":[%.3f,%.3f,%.3f],"
+             "\"sunDir\":[%.3f,%.3f,%.3f],\"sunColor\":[%.3f,%.3f,%.3f],\"ambient\":%.3f}",
+             gStudioFogOn, gStudioFogColor[0], gStudioFogColor[1], gStudioFogColor[2], gStudioFogNear, gStudioFogFar,
+             gStudioTintOn, gStudioTint[0], gStudioTint[1], gStudioTint[2], gStudioSunDir[0], gStudioSunDir[1], gStudioSunDir[2],
+             gStudioSunColor[0], gStudioSunColor[1], gStudioSunColor[2], gStudioAmbient);
+    return buf;
+}
+#endif
+
 EMSCRIPTEN_KEEPALIVE
 void studio_env_death(f32 y) {
     sDeathY = y;

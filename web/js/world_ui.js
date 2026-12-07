@@ -10,7 +10,7 @@ import { WorldMap } from './world_map.js';
 import { levelPicture, templatePicture } from './pictures.js';
 import {
   STUDIO_LEVEL, MAX_AREAS, CAMERA_MODES, CAMERA_LABELS, WEATHER, WEATHER_LABELS, AMBIENT, PICTURES, DOOR_STYLES, ZONES,
-  areaKeyOf, parseKey, imageToRgba16, makeAreaTemplate,
+  areaKeyOf, parseKey, imageToRgba16, makeAreaTemplate, ENV_PRESETS, envPresetOf,
 } from './worldflow.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -317,7 +317,9 @@ export class WorldUI {
     const fog = env.fog || {};
     const light = env.light || {};
     const cam = env.camera || {};
+    const preset = envPresetOf(env);
     box.innerHTML = `
+      <div class="wd-presets" title="Fills in the fog and light below${custom ? ' and picks a sky' : ''}: change any of them afterwards">${Object.entries(ENV_PRESETS).map(([id, p]) => `<button class="btn sm${preset === id ? ' primary' : ''}" data-preset="${id}" title="${esc(p.help)}">${esc(p.label)}</button>`).join('')}</div>
       <div class="wd-row"><label class="wd-check"><input type="checkbox" data-k="fog.on" ${fog.on ? 'checked' : ''}> Fog</label>
         <input type="color" data-k="fog.color" value="${toHex(fog.color, '#b8c8e0')}" title="Fog colour"></div>
       <div class="wd-range"><span>Starts</span><input type="range" min="0" max="12000" step="100" data-k="fog.near" value="${fog.near ?? 1500}"><b>${fog.near ?? 1500}</b></div>
@@ -342,8 +344,11 @@ export class WorldUI {
         <button class="btn sm" data-a="fallto">${env.fallTo ? 'Change' : 'Another area…'}</button>${env.fallTo ? '<button class="btn icon ghost sm" data-a="fallclear" title="Back to losing a life">' + icon('x', 'sm') + '</button>' : ''}</div>`;
     const set = (k, v, summary) => {
       const [a, b] = k.split('.');
-      if (b) this.flow.setEnv({ [a]: { ...(env[a] || {}), [b]: v } }, summary);
-      else this.flow.setEnv({ [a]: v }, summary);
+      // (the box stays: the next field builds on this change, and the preset marks follow)
+      if (b) env = this.flow.setEnv({ [a]: { ...(env[a] || {}), [b]: v } }, summary);
+      else env = this.flow.setEnv({ [a]: v }, summary);
+      const now = envPresetOf(env);
+      box.querySelectorAll('[data-preset]').forEach((x) => x.classList.toggle('primary', x.dataset.preset === now));
     };
     box.querySelectorAll('[data-k]').forEach((inp) => {
       const k = inp.dataset.k;
@@ -384,6 +389,9 @@ export class WorldUI {
           this.flow.setEnv({ deathY: Number(inp.value) }, 'Changed the death height');
         };
       }
+    });
+    box.querySelectorAll('[data-preset]').forEach((b) => {
+      b.onclick = () => { this.flow.applyEnvPreset(b.dataset.preset); this.toast(`Lighting: ${ENV_PRESETS[b.dataset.preset].label}`, 'check'); };
     });
     box.querySelector('[data-a=camfix]')?.addEventListener('click', () => {
       const cp = this.engine.camOut().pos;

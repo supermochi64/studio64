@@ -74,6 +74,42 @@ export const ZONES = {
   lava: { label: 'Lava pool', color: 0xff6a1a, help: 'A burning lava surface at the top of the box.' },
   quicksand: { label: 'Quicksand', color: 0xd9b36a, help: 'Sinking sand at the top of the box.' },
 };
+// Lighting presets of the environment (World tab, Claude's set_environment): they fill the fog and
+// light fields (each can be tweaked afterwards) and, in custom levels, pick a matching sky.
+export const ENV_PRESETS = {
+  day: {
+    label: 'Day', help: 'The game\'s own sunlight, no fog', sky: 0,
+    fog: { on: false, color: '#b8c8e0', near: 1500, far: 9000 },
+    light: { yaw: 45, pitch: 57, color: '#ffffff', ambient: 0.42, tint: '#ffffff' },
+  },
+  sunset: {
+    label: 'Sunset', help: 'A warm, low sun and a light haze', sky: 1,
+    fog: { on: true, color: '#e8a070', near: 3000, far: 16000 },
+    light: { yaw: 250, pitch: 14, color: '#ffb070', ambient: 0.34, tint: '#ffd6b0' },
+  },
+  night: {
+    label: 'Night', help: 'Dark and blue, no fog', sky: 9,
+    fog: { on: false, color: '#101828', near: 1500, far: 9000 },
+    light: { yaw: 200, pitch: 40, color: '#8ea0d8', ambient: 0.2, tint: '#5262a0' },
+  },
+  pitch_black: {
+    label: 'Pitch black', help: 'Almost no light and a thick black fog: Mario sees a few steps', sky: 6,
+    fog: { on: true, color: '#000000', near: 200, far: 2600 },
+    light: { yaw: 45, pitch: 57, color: '#404858', ambient: 0.1, tint: '#383c48' },
+  },
+};
+
+// The preset an environment matches (its fog and light as the preset set them), or null.
+export function envPresetOf(env = {}) {
+  const same = (a = {}, b = {}) => Object.keys(b).every((k) => String(a[k] ?? '').toLowerCase() === String(b[k]).toLowerCase());
+  for (const [id, p] of Object.entries(ENV_PRESETS)) {
+    const fog = env.fog || {};
+    if ((fog.on === true) !== p.fog.on || (p.fog.on && !same(fog, p.fog))) continue;
+    if (same(env.light || {}, p.light)) return id;
+  }
+  return null;
+}
+
 const ARRIVALS = { walk: 'bhvInstantActiveWarp', spin: 'bhvSpinAirborneWarp', fall: 'bhvAirborneWarp' };
 const TRANSITIONS = { fade: 0, star: 1, circle: 2, instant: 3 };
 
@@ -427,6 +463,13 @@ export class WorldFlow {
     M._studio_env_ambient(amb ? amb.bits >>> 0 : customSlot ? customSoundBits(Number(customSlot[1]), { loop: true }) : 0, amb ? amb.every : customSlot ? 1 : 0);
   }
 
+  // The area's settings came back from an undo or someone else's edit: its fog and light too.
+  envChanged() {
+    if (!this.engine.ready || this.engine.inIntro) return;
+    this.applyEnv(this.area().settings?.env || {}, this.engine.level === STUDIO_LEVEL);
+    this.emit();
+  }
+
   // Re-apply after an edit of this area's environment (no reload).
   reapplyEnv() {
     const custom = this.engine.level === STUDIO_LEVEL;
@@ -682,6 +725,22 @@ export class WorldFlow {
     return env;
   }
 
+  // A lighting preset (ENV_PRESETS) for this area, with optional fields on top: one edit (undo
+  // brings the whole look back), the sky too in custom levels.
+  applyEnvPreset(id, fields = {}, summary) {
+    const p = ENV_PRESETS[id];
+    if (!p) throw new Error(`no lighting preset "${id}" (${Object.keys(ENV_PRESETS).join(', ')})`);
+    const s = this.world.settings();
+    const env = { ...(s.env || {}), fog: { ...p.fog }, light: { ...p.light }, ...fields };
+    for (const k of Object.keys(fields)) if (fields[k] === null) delete env[k];
+    const patch = { env };
+    if (this.engine.level === STUDIO_LEVEL && p.sky != null) patch.sky = p.sky;
+    this.world.setSettings(patch, summary || `Lighting: ${p.label}`);
+    this.reapplyEnv();
+    this.emit(); // (the World tab shows the new values)
+    return env;
+  }
+
   createArea(levelId, { name, template = 'room', area: given } = {}) {
     const area = given || makeAreaTemplate(template) || World.newLevelArea(template);
     const req = Math.random().toString(36).slice(2, 8);
@@ -923,7 +982,7 @@ export class WorldFlow {
       const n = flow.link(f.key, p.uid, clean, { twoWay: p.two_way !== false }).length;
       return { changes: n, to: flow.destName ? flow.destName(clean) : flow.areaName(clean), two_way: n > 1 };
     });
-    registerRpc('world_env', function (p) { return { env: flow.setEnv(p.env || {}, p.summary) }; });
+    registerRpc('world_env', function (p) { return { env: p.preset ? flow.applyEnvPreset(p.preset, p.env || {}, p.summary) : flow.setEnv(p.env || {}, p.summary) }; });
     registerRpc('world_flow', function (p) { return { world: flow.setFlow(p.world || {}) }; });
     registerRpc('world_area_create', async function (p) {
       const level = p.level || this.engine.customLevel;
