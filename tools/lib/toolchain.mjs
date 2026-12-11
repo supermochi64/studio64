@@ -706,3 +706,18 @@ export function writeBinutilsWrappers(emsdk, python) {
   write('objcopy', `exec ${q(path.join(bin, 'llvm-objcopy'))} "$@"`);
   return BIN();
 }
+
+/** fs.renameSync for a folder that survives Windows: right after a folder is unpacked, an antivirus or the
+ *  search indexer may still hold its files open and the rename fails with EPERM/EACCES/EBUSY. Wait and try
+ *  again, then fall back to a copy. */
+export function renameDir(from, to) {
+  for (let i = 0; ; i++) {
+    try { return fs.renameSync(from, to); } catch (err) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err;
+      if (i === 9) break;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200 * (i + 1));
+    }
+  }
+  fs.cpSync(from, to, { recursive: true });
+  fs.rmSync(from, { recursive: true, force: true, maxRetries: 10 });
+}

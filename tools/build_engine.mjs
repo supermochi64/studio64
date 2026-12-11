@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { ROOT, ToolError, ensureToolchain, toolchainEnv, buildEnv, findEmsdk, emsdkEnv, writeCppWrapper, needBinutils, writeBinutilsWrappers, which, download } from './lib/toolchain.mjs';
+import { ROOT, ToolError, ensureToolchain, toolchainEnv, buildEnv, findEmsdk, emsdkEnv, writeCppWrapper, needBinutils, writeBinutilsWrappers, which, download, renameDir } from './lib/toolchain.mjs';
 import { ensureEngineSource } from './lib/engine_source.mjs';
 
 const ENGINE = path.join(ROOT, 'engine');
@@ -80,7 +80,7 @@ async function ensureSdlPort() {
     // a different version was there: its compiled library goes too (what emcc does when it updates a port)
     if (have) await run(PY[0], [...PY.slice(1), path.join(emscripten, 'embuilder.py'), 'clear', 'sdl2'], { env });
     fs.rmSync(dir, { recursive: true, force: true });
-    fs.renameSync(tmp, dir);
+    renameDir(tmp, dir);
   } catch (err) {
     say(`[ports] could not prepare SDL2 (${err.message || err}): emcc will download it itself`);
     fs.rmSync(tmp, { recursive: true, force: true });
