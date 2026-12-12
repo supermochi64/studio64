@@ -9,7 +9,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, ToolError, download, extract, userCache } from './toolchain.mjs';
+import { ROOT, ToolError, download, extract, renameDir, userCache } from './toolchain.mjs';
 
 export const ENGINE = path.join(ROOT, 'engine');
 const UP = path.join(ROOT, 'engine-upstream');
@@ -43,7 +43,7 @@ export async function pristine({ onStatus = () => {}, onProgress = () => {} } = 
     throw new ToolError('The engine source download was damaged', `${bad.length} file(s) do not match, for example ${bad[0]}.`, 'Press Try again. If it happens again, your network may be changing downloads (a proxy or filter).');
   }
   fs.rmSync(dir, { recursive: true, force: true });
-  fs.renameSync(tmp, dir);
+  renameDir(tmp, dir);
   fs.writeFileSync(done, src.commit);
   return dir;
 }
