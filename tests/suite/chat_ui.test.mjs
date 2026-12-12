@@ -4,6 +4,7 @@
 import { suite } from '../lib/harness.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 await suite('chat ui', async (t) => {
   const s = await t.open({ level: 9 });
@@ -38,7 +39,7 @@ await suite('chat ui', async (t) => {
   t.check('send disabled again when emptied', await page.isDisabled('#send'));
 
   // attachments
-  const png = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'out', 'chat_ui_attach.png');
+  const png = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'out', 'chat_ui_attach.png');
   fs.mkdirSync(path.dirname(png), { recursive: true });
   fs.writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC', 'base64'));
   await page.setInputFiles('#attach-file', png);

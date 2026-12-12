@@ -3,6 +3,7 @@
 // @tags levels
 // @timeout 600
 import { suite } from '../lib/harness.mjs';
+import { fileURLToPath } from 'node:url';
 
 await suite('levels', async (t) => {
   const s = await t.open({ level: 9 });
@@ -76,7 +77,7 @@ await suite('levels', async (t) => {
   await page.keyboard.press('Control+k');
   await page.click('#launcher-body .lvl-card.new');
   await page.fill('#nl-name', 'From a picture');
-  await page.setInputFiles('.img-drop input[type=file]', new URL('../fixtures/heightmap.png', import.meta.url).pathname);
+  await page.setInputFiles('.img-drop input[type=file]', fileURLToPath(new URL('../fixtures/heightmap.png', import.meta.url)));
   await s.markArea();
   await page.click('#img-height');
   await s.skipIntro();
