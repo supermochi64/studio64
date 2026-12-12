@@ -76,14 +76,16 @@ async function ensureSdlPort() {
     fs.rmSync(tmp, { recursive: true, force: true });
     fs.mkdirSync(tmp, { recursive: true });
     if (await run(PY[0], [...PY.slice(1), '-c', 'import shutil, sys; shutil.unpack_archive(sys.argv[1], sys.argv[2])', zip, tmp], { env }) !== 0) throw new Error('could not unpack it');
-    fs.writeFileSync(path.join(tmp, '.emscripten_url'), `${url}\n`);
     // a different version was there: its compiled library goes too (what emcc does when it updates a port)
     if (have) await run(PY[0], [...PY.slice(1), path.join(emscripten, 'embuilder.py'), 'clear', 'sdl2'], { env });
     fs.rmSync(dir, { recursive: true, force: true });
     renameDir(tmp, dir);
+    // the marker last: a folder that only got half copied (renameDir's fallback) has none, so emcc
+    // does not take it for a whole port
+    fs.writeFileSync(marker, `${url}\n`);
   } catch (err) {
     say(`[ports] could not prepare SDL2 (${err.message || err}): emcc will download it itself`);
-    fs.rmSync(tmp, { recursive: true, force: true });
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* still held open (Windows): left for next time */ }
   } finally {
     fs.rmSync(zip, { force: true });
   }

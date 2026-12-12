@@ -719,5 +719,6 @@ export function renameDir(from, to) {
     }
   }
   fs.cpSync(from, to, { recursive: true });
-  fs.rmSync(from, { recursive: true, force: true, maxRetries: 10 });
+  // (the folder is in place: a copy left behind that is still held open does no harm)
+  try { fs.rmSync(from, { recursive: true, force: true, maxRetries: 10 }); } catch { /* removed next time */ }
 }
