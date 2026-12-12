@@ -85,10 +85,15 @@ function forN64(text) {
     .replace(/\bgLastDialogResponse\b/g, 'gDialogResponse');
 }
 
+// A text file as the base ROM's version and build see it: with LF line ends on every computer (a
+// Windows checkout or a generator run there -- Python writes CRLF by default -- would otherwise give
+// another version than the shipped base patch's, and the Sunshine part of the catalog would not be cut)
+const readText = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n');
+
 function sourceFiles() {
   const files = {};
-  for (const f of fs.readdirSync(path.join(HERE, 'n64')).sort()) files[`src/s64/${f}`] = fs.readFileSync(path.join(HERE, 'n64', f), 'utf8');
-  for (const f of ENGINE_MODULES) files[`src/s64/${f}`] = forN64(fs.readFileSync(path.join(ENGINE, f), 'utf8'));
+  for (const f of fs.readdirSync(path.join(HERE, 'n64')).sort()) files[`src/s64/${f}`] = readText(path.join(HERE, 'n64', f));
+  for (const f of ENGINE_MODULES) files[`src/s64/${f}`] = forN64(readText(path.join(ENGINE, f)));
   files['src/s64/s64_calls.inc'] = stubsC();
   // Studio 64's modules (overlays.js): their sources, and the game's calls into them
   const renamed = new RegExp(`\\b(${Object.keys(RENAMES).join('|')})\\b`, 'g');
@@ -109,7 +114,7 @@ function sourceFiles() {
   const banks = path.join(ENGINE, '..', '..', 'sound', 'sound_banks');
   for (const f of fs.existsSync(banks) ? fs.readdirSync(banks).filter((x) => /^[0-9a-f]{2}_studio_\w+\.json$/.test(x)) : []) {
     // (the engine's decomp names the game's samples by number, this one by number and name)
-    const bank = fs.readFileSync(path.join(banks, f), 'utf8');
+    const bank = readText(path.join(banks, f));
     files[`sound/sound_banks/${f}`] = bank
       .replace(/("(?:sound|sound_lo|sound_hi|sample)":\s*")([0-9A-Fa-f]{2})"/g, (m, k, n) => `${k}${INSTRUMENT_NAMES[n.toUpperCase()] || n}"`);
     // ...and Studio 64's own samples it plays (Shoggoth World's: they come with Studio 64)
@@ -123,13 +128,13 @@ function sourceFiles() {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       // (not the Sunshine converter's output: Nintendo's, and only on computers with the disc)
       if (e.isDirectory()) { if (!/^sms\/(gen|stub)$/.test(`${rel}${e.name}`)) walk(path.join(dir, e.name), `${rel}${e.name}/`); }
-      else if (e.name.endsWith('.h')) files[`src/studio/${rel}${e.name}`] = fs.readFileSync(path.join(dir, e.name), 'utf8');
+      else if (e.name.endsWith('.h')) files[`src/studio/${rel}${e.name}`] = readText(path.join(dir, e.name));
     }
   };
   walk(ENGINE);
   // (the Sunshine characters' body list: the stand-in without the disc's, names and numbers only)
-  files['src/studio/sms/gen/sms_bodies.h'] = fs.readFileSync(path.join(ENGINE, 'sms', 'stub', 'sms_bodies.h'), 'utf8');
-  const catalog = kitCatalog(fs.readFileSync(path.join(ENGINE, 'gen', 'catalog.inc.c'), 'utf8'));
+  files['src/studio/sms/gen/sms_bodies.h'] = readText(path.join(ENGINE, 'sms', 'stub', 'sms_bodies.h'));
+  const catalog = kitCatalog(readText(path.join(ENGINE, 'gen', 'catalog.inc.c')));
   files['src/studio/gen/catalog.inc.c'] = catalog;
   // what the catalog names from the engine's own modules: weak, so modules not in the ROM are NULL
   const weak = new Set(catalog.match(/\b(bhv(Sms|Sg|Kt|Tk|Studio)\w*|(stv|tokyo|tk|sms|sg|kt)_\w+_(geo|dl)\w*|(stv|tokyo|tk|sms|sg|kt)_\w+)\b/g));
