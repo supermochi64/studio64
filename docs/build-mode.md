@@ -139,10 +139,12 @@ A block's material shows as a 32×32 texture. Under **Texture** in the inspector
 |---|---|
 | **Repeat** (the default) | The texture tiles over the block, lined up with its neighbours. **W ×** and **H ×** set its size: 1 is the usual (a repeat every 256 units), 2 twice as big, 0.5 half (0.1 to 16). With **Keep ratio** both change together; untick it to stretch the texture one way only, like H × 3 on a tall castle wall so its bricks don't get tiny |
 | **Stretch** | The texture spans the block once in each direction, whatever its size: one picture over a wall, a sign, a painting. On a pillar or a sphere it goes around once |
+| **Cut-out** (custom materials) | Transparent pixels of the material are holes: fences, grates, windows. It belongs to the material, so every block with it changes; see [Assets](assets.md#materials-for-blocks-and-terrain) |
 
 The collision never changes with the texture. A very big face with a small texture is drawn in
 pieces (the N64 counts at most 32 repeats across one triangle), which you don't see. Claude's
-`build` and `modify` tools set the same with `sides`, `tex_mode`, `tex_scale` and `tex_scale_v`.
+`build` and `modify` tools set the same with `sides`, `tex_mode`, `tex_scale` and `tex_scale_v`,
+and `material_settings` makes a custom material a cut-out.
 
 ## The build bar
 

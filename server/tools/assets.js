@@ -10,6 +10,14 @@ export default ({ tool, z, card, rpc: rpc20, commit, text, where, opts, agent })
   tool('list_assets', 'The project\'s own assets: imported 3D models (ids for place_model, triangle counts, sizes, how often placed), custom block materials, skies and Mario\'s colours.', {},
     card('list_assets', () => 'Checking the imported assets', async () => ({ result: text(await rpc('asset_list', {})) })), opts),
 
+  tool('material_settings', 'Change a custom block material (from list_assets custom_materials): cutout makes its transparent pixels holes in every block that shows it (fences, grates, leaves, windows), in the browser and the exported ROM; false draws them solid again. Materials made from a picture with transparent pixels start as cut-outs.', {
+    material: z.union([z.string(), z.number()]).describe('the custom material\'s name or index (48-63)'),
+    cutout: z.boolean().optional(),
+  }, card('material_settings', (a) => `Changing material ${a.material}`, async (a) => {
+    const r = await rpc('asset_material', a);
+    return { summary: `${r.name}: ${r.cutout ? 'cut-out' : 'solid'}`, result: text(r) };
+  }), opts),
+
   tool('place_model', 'Place an imported 3D model (from list_assets) in the level, live and saved. mode "prop" for things placed many times (optionally solid and animated), "level" for level geometry (full mesh collision). Place it on the ground with where (like spawn).', {
     model: z.string().describe('model id or name from list_assets'),
     count: z.number().optional(),

@@ -564,16 +564,19 @@ export class EditorUI {
   }
 
   // How the texture covers the block: repeating at a size (width and height, kept in ratio unless
-  // unlinked) or stretched over it once.
+  // unlinked) or stretched over it once; and, for a custom material, whether it is a cut-out.
   textureFitHtml(block) {
     const stretch = block.texMode === 'stretch';
     const u = block.texScale ?? 1, linked = block.texScaleV == null, v = block.texScaleV ?? u;
+    const custom = [...new Set([block.top, block.side])].filter((i) => i >= 48 && MATERIALS[i]);
+    const cut = this.materialCutout && custom.length
+      ? `<div class="checks"><label title="Transparent pixels of ${esc(custom.map((i) => MATERIALS[i]).join(' and '))} are holes, in every block that uses it (Assets › Materials)"><input type="checkbox" data-cutout ${custom.some((i) => this.materialCutout.of(i)) ? 'checked' : ''}> Cut-out (transparent pixels are holes)</label></div>` : '';
     return `<div class="tex-fit"><div class="insp-label">Texture</div>
       <div class="seg wide"><button class="seg-btn${stretch ? '' : ' active'}" data-texmode="repeat" title="The texture repeats over the block at its size">Repeat</button><button class="seg-btn${stretch ? ' active' : ''}" data-texmode="stretch" title="The texture spans the block once in each direction">Stretch</button></div>
       ${stretch ? '' : `<div class="xyz two"><label title="The texture's width: 2 is twice as big (half as many repeats), 0.5 half as big"><i class="ax">W ×</i><input type="number" data-tex="u" value="${u}" min="${TEX_SCALE[0]}" max="${TEX_SCALE[1]}" step="0.25"></label>
       <label title="The texture's height"><i class="ax">H ×</i><input type="number" data-tex="v" value="${v}" min="${TEX_SCALE[0]}" max="${TEX_SCALE[1]}" step="0.25"></label></div>
       <div class="checks"><label title="Width and height change together"><input type="checkbox" data-texlink ${linked ? 'checked' : ''}> Keep ratio</label></div>`}
-      </div>`;
+      ${cut}</div>`;
   }
 
   wireTextureFit(box, sel, pose) {
@@ -594,6 +597,13 @@ export class EditorUI {
     });
     const link = box.querySelector('[data-texlink]');
     if (link) link.onchange = () => set(link.checked ? { texScaleV: undefined } : { texScaleV: pose.block.texScale ?? 1 });
+    const cut = box.querySelector('[data-cutout]');
+    if (cut) {
+      cut.onchange = async () => {
+        const b = pose.block;
+        for (const i of new Set([b.top, b.side])) if (i >= 48 && MATERIALS[i]) await this.materialCutout.set(i, cut.checked);
+      };
+    }
   }
 
   wireInspector(box, sel, pose) {

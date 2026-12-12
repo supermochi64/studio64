@@ -45,6 +45,8 @@ export class AssetsUI {
     this.buildDom();
     this.buildLibrary();
     this.wireDrops();
+    // the block inspector's cut-out switch for the custom materials a block shows
+    if (editorUI) editorUI.materialCutout = { of: (i) => !!(assets.meta.materials || []).find((m) => 48 + m.slot === i)?.cutout, set: (i, on) => assets.setMaterial(i, { cutout: on }) };
     if (editorUI) editorUI.assetInspector = { html: (sel, rec) => this.inspectorHtml(sel, rec), wire: (box, sel, rec) => this.inspectorWire(box, sel, rec) };
     assets.on((what) => {
       if (what === 'models' || what === 'meta' || what === 'load' || what === 'spawned') this.renderLibrary();
@@ -748,7 +750,8 @@ export class AssetsUI {
     for (const m of mats) {
       const c = el('div', 'as-cmat');
       c.innerHTML = `<span class="as-cmat-sw"></span><div class="as-cmat-main"><input type="text" value="${esc(m.name)}" maxlength="40" title="Name">
-        <div class="as-cmat-sub">#${48 + m.slot} · ${m.w}×${m.h}${m.w > 32 ? ` · <label><input type="checkbox" data-a="sharp" ${m.sharp ? 'checked' : ''}> sharp</label>` : ''}</div></div>
+        <div class="as-cmat-sub">#${48 + m.slot} · ${m.w}×${m.h}${m.w > 32 ? ` · <label><input type="checkbox" data-a="sharp" ${m.sharp ? 'checked' : ''}> sharp</label>` : ''}
+        · <label title="Transparent pixels are holes in the blocks (fences, grates, leaves), also in the ROM"><input type="checkbox" data-a="cutout" ${m.cutout ? 'checked' : ''}> cut-out</label></div></div>
         <button class="btn sm ghost" data-a="edit" title="Edit pixels">${ic(ICON.brush)}</button><button class="btn sm ghost danger" data-a="del" title="Delete">${ic(ICON.trash)}</button>`;
       this.assets.fileRGBA(m.file).then((img) => { c.querySelector('.as-cmat-sw').style.backgroundImage = `url(${toDataURL(img.rgba, img.w, img.h)})`; c._img = img; });
       c.querySelector('input[type=text]').onchange = (e) => this.busy(null, async () => {
@@ -760,10 +763,11 @@ export class AssetsUI {
         await this.assets.save('materials', this.assets.meta.materials.map((x) => (x.slot === m.slot ? { ...x, sharp: e.target.checked } : x)));
         this.assets.applyMaterials();
       }));
+      c.querySelector('[data-a=cutout]').addEventListener('change', (e) => this.busy(null, () => this.assets.setMaterial(48 + m.slot, { cutout: e.target.checked })));
       c.querySelector('[data-a=edit]').onclick = async () => {
         const img = c._img || await this.assets.fileRGBA(m.file);
         const res = await openPixelEditor({ title: `Edit ${m.name}`, rgba: img.rgba, w: img.w, h: img.h, format: 'rgba16' });
-        if (res) await this.busy(null, () => this.assets.saveMaterial({ slot: m.slot, name: m.name, rgba: res.rgba, w: res.w, h: res.h, sharp: m.sharp }));
+        if (res) await this.busy(null, () => this.assets.saveMaterial({ slot: m.slot, name: m.name, rgba: res.rgba, w: res.w, h: res.h, sharp: m.sharp, cutout: !!m.cutout }));
       };
       c.querySelector('[data-a=del]').onclick = async () => { if (await askConfirm({ title: `Delete material “${m.name}”?`, text: 'Blocks using it turn white.', ok: 'Delete', danger: true })) this.busy(null, () => this.assets.deleteMaterial(m.slot)); };
       grid.appendChild(c);

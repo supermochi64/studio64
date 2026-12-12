@@ -75,6 +75,13 @@ dots, gradient, solid; two colours, scale) or from any game texture. They appear
 the material lists of blocks, the inspector and the terrain paint brush. 64×64 materials can be
 drawn *sharp* (the block keeps a 32×32 N64 copy).
 
+A material can be a **cut-out**: its transparent pixels are holes in every block that shows it,
+for fences, grates, windows and leaves (drawn like the game's fences: alpha-tested, in the cut-out
+layer; in the exported ROM too). A material made from a picture with transparent pixels starts as
+a cut-out; the *cut-out* box in the Materials tab, or **Cut-out** in a block's inspector, switches
+it for that material. The game keeps one bit of transparency per pixel: below half is a hole. A
+*translucent* block stays see-through as a whole and shows the holes as well.
+
 ## Skies
 
 The **Sky** tab sets this level's sky or one for all levels (a level's own wins): from a 360°

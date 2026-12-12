@@ -41,6 +41,8 @@ export const MARIO_PRESETS = {
 const SKY_K = { n64: 1, hd: 2 }; // texels per sky tile pixel (32 or 64 per tile)
 
 const plainName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+// Has the picture transparent pixels (alpha under half, as the game's 1-bit alpha sees them)?
+const hasHoles = (rgba, w, h) => { for (let i = 0; i < w * h; i++) if (rgba[i * 4 + 3] < 128) return true; return false; };
 // "levels/bob/0.rgba16" -> "bob 0", "actors/mario/mario_logo.rgba16" -> "mario logo"
 const texName = (path) => {
   const parts = path.split('/');
@@ -556,9 +558,16 @@ export class Assets {
     if (!M?._studio_material_custom) return;
     const want = new Map((this.meta.materials || []).map((m) => [m.slot, m]));
     this.appliedMats ||= new Map();
+    this.appliedCut ||= new Map();
     for (let slot = 0; slot < 16; slot++) {
       const m = want.get(slot);
       const applied = this.appliedMats.get(slot);
+      // cut-out: its transparent pixels are holes in every block that shows it (no new pixels needed)
+      const cut = !!m?.cutout;
+      if (M._studio_material_cutout && (this.appliedCut.get(slot) || false) !== cut) {
+        M._studio_material_cutout(48 + slot, cut ? 1 : 0);
+        this.appliedCut.set(slot, cut);
+      }
       if (!m) {
         delete MATERIALS[48 + slot];
         if (applied) { M._studio_material_custom(slot, 0); this.appliedMats.delete(slot); this.emit('materials'); }
@@ -584,7 +593,8 @@ export class Assets {
   }
 
   // Add (or replace) a custom material from w*h RGBA8 pixels. Returns its material index (48..63).
-  async saveMaterial({ slot, name, rgba, w, h, sharp = false }) {
+  // cutout: its transparent pixels are holes (default: when it has any)
+  async saveMaterial({ slot, name, rgba, w, h, sharp = false, cutout }) {
     const list = [...(this.meta.materials || [])];
     if (slot === undefined) {
       const used = new Set(list.map((m) => m.slot));
@@ -594,6 +604,7 @@ export class Assets {
     const file = await this.upload(await toPNGBlob(rgba, w, h), 'png', name);
     const old = list.find((m) => m.slot === slot);
     const entry = { slot, name: plainName(name) || `material ${slot + 1}`, file, w, h, sharp: !!sharp && (w > 32 || h > 32) };
+    if (cutout ?? hasHoles(rgba, w, h)) entry.cutout = true;
     const next = list.filter((m) => m.slot !== slot).concat(entry).sort((a, b) => a.slot - b.slot);
     // two materials with one name would be ambiguous in the editor and for Claude
     if (next.filter((m) => m.name === entry.name).length > 1) entry.name = `${entry.name} ${slot + 1}`;
@@ -601,6 +612,22 @@ export class Assets {
     if (old?.file && old.file !== file) this.deleteFile(old.file);
     this.applyMaterials();
     return 48 + slot;
+  }
+
+  // A material's settings: { cutout } (index: 48..63, or its name)
+  async setMaterial(which, { cutout } = {}) {
+    const list = this.meta.materials || [];
+    const m = list.find((x) => 48 + x.slot === Number(which) || x.name.toLowerCase() === String(which).toLowerCase());
+    if (!m) throw new Error(`no custom material "${which}"`);
+    const next = list.map((x) => {
+      if (x !== m) return x;
+      const y = { ...x };
+      if (cutout !== undefined) { if (cutout) y.cutout = true; else delete y.cutout; }
+      return y;
+    });
+    await this.save('materials', next);
+    this.applyMaterials();
+    return next.find((x) => x.slot === m.slot);
   }
 
   async deleteMaterial(slot) {
@@ -841,12 +868,17 @@ function registerAssetRpcs(A) {
     const key = A.key();
     return {
       models: A.meta.models.map((m) => ({ id: m.id, name: m.name, triangles: m.tris, size: m.bounds ? m.bounds.max.map((v, i) => Math.round(v - m.bounds.min[i])) : null, placed: A.placementsOf(m.id), materials: (m.materials || []).map((x) => `${x.name}: ${x.surface}`) })),
-      custom_materials: (A.meta.materials || []).map((m) => ({ index: 48 + m.slot, name: m.name })),
+      custom_materials: (A.meta.materials || []).map((m) => ({ index: 48 + m.slot, name: m.name, cutout: !!m.cutout })),
       sky_here: A.skyFor(key)?.name || null,
       skies: Object.entries(A.meta.skies || {}).map(([k, s]) => ({ area: k === '*' ? 'all levels' : k, name: s.name })),
       replaced_textures: Object.keys(A.meta.textures || {}).length,
       mario: A.meta.mario || {},
     };
+  });
+
+  registerRpc('asset_material', async function ({ material, cutout } = {}) {
+    const m = await A.setMaterial(material, { cutout });
+    return { index: 48 + m.slot, name: m.name, cutout: !!m.cutout };
   });
 
   registerRpc('asset_place', async function ({ model, count = 1, where = {}, face, scale, mode, collision, animation, speed, yaw_deg } = {}) {

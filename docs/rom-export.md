@@ -72,7 +72,8 @@ Studio 64's own features work in the ROM too:
   event moved to are kept in the save file with the stars. Like in Studio 64, the game saves by itself when they change.
 - **Blocks of every shape** (boxes, ramps, stairs and their corners, pillars, spheres, sculpted
   terrain patches) as part of the level, drawn and solid as in Studio 64: pillars with their
-  number of sides, textures repeated at their size or stretched.
+  number of sides, textures repeated at their size or stretched, cut-out materials with their
+  holes (the N64's cut-out layer, like the game's fences).
 - **Custom objects and enemies** built from behavior blocks, and moving blocks and models.
 - **Roads, fences and plants** from Roads & Nature, solid where they are in Studio 64. The game's
   own trees stay real trees that Mario can climb.

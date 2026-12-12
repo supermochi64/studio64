@@ -145,6 +145,9 @@ struct StudioMesh {
     Gfx *dl;
     s16 *col;
     struct GraphNode *node;
+    struct GraphNodeDisplayList *dn; // (its layer follows the materials' cut-out setting)
+    Gfx *combine;                    // the combine mode command, likewise
+    u64 mats;                        // the materials it shows (bit per material index)
 };
 
 static struct Poly sGfxPolys[MAX_POLYS];
@@ -1142,6 +1145,37 @@ static s16 col_vertex(const f32 *v) {
     return sColVertCount - 1;
 }
 
+// Cut-out materials (studio_material_cutout): their transparent texels are holes (alpha tested in
+// the alpha layer, like the game's fences and vines). A block showing one is drawn that way.
+static u8 sMatCutout[64];
+
+static u64 mat_bit(s32 m) {
+    return (m >= 0 && m < 64) ? (1ull << m) : 0;
+}
+static s32 mesh_cutout(struct StudioMesh *m) {
+    s32 i;
+    if (m->key.translucent) {
+        return FALSE; // (translucent blocks show the texture's alpha already)
+    }
+    for (i = 0; i < 64; i++) {
+        if (sMatCutout[i] && (m->mats & mat_bit(i))) return TRUE;
+    }
+    return FALSE;
+}
+// A material's setting changed: the meshes made so far follow it.
+static void mesh_apply_cutout(struct StudioMesh *m) {
+    s32 cut = mesh_cutout(m);
+    if (m->combine == NULL || m->dn == NULL || m->key.translucent) {
+        return;
+    }
+    if (cut) {
+        gDPSetCombineMode(m->combine, G_CC_MODULATERGBA, G_CC_MODULATERGBA);
+    } else {
+        gDPSetCombineMode(m->combine, G_CC_MODULATERGB, G_CC_MODULATERGB);
+    }
+    m->dn->node.flags = (m->dn->node.flags & 0xFF) | ((cut ? LAYER_ALPHA : LAYER_OPAQUE) << 8);
+}
+
 static struct StudioMesh *make_mesh(struct MeshKey *key) {
     s32 i, j, nv = 0, colTris = 0, vi = 0, groups = 0;
     struct StudioMesh *m;
@@ -1149,6 +1183,7 @@ static struct StudioMesh *make_mesh(struct MeshKey *key) {
     s16 *c;
     u8 r = (key->color >> 16) & 0xFF, gr = (key->color >> 8) & 0xFF, b = key->color & 0xFF;
     u8 painted[64];
+    s32 cut;
 
     sTexMode = key->texMode;
     sTexU = key->texU / 1000.0f;
@@ -1181,10 +1216,16 @@ static struct StudioMesh *make_mesh(struct MeshKey *key) {
     m->vn = calloc(nv + 16, sizeof(*m->vn));
     m->dl = calloc(nv * 2 + sGfxPolyCount + (groups + 2) * 12 + 64, sizeof(Gfx));
 
+    m->mats = mat_bit(key->top) | mat_bit(key->side);
+    for (i = 0; i < 64; i++) {
+        if (painted[i]) m->mats |= mat_bit(i);
+    }
+    cut = mesh_cutout(m);
     g = m->dl;
     sAlpha = key->translucent ? 150 : 255;
     gDPPipeSync(g++);
-    if (key->translucent) {
+    m->combine = g;
+    if (key->translucent || cut) {
         gDPSetCombineMode(g++, G_CC_MODULATERGBA, G_CC_MODULATERGBA);
     } else {
         gDPSetCombineMode(g++, G_CC_MODULATERGB, G_CC_MODULATERGB);
@@ -1294,9 +1335,10 @@ static struct StudioMesh *make_mesh(struct MeshKey *key) {
         cr = init_graph_node_culling_radius(NULL, malloc(sizeof(struct GraphNodeCullingRadius)),
                                             radius > 30000 ? 30000 : (s16) radius);
         dn = init_graph_node_display_list(NULL, malloc(sizeof(struct GraphNodeDisplayList)),
-                                          key->translucent ? LAYER_TRANSPARENT : LAYER_OPAQUE, m->dl);
+                                          key->translucent ? LAYER_TRANSPARENT : cut ? LAYER_ALPHA : LAYER_OPAQUE, m->dl);
         geo_add_child(&cr->node, &dn->node);
         m->node = &cr->node;
+        m->dn = dn;
     }
     return m;
 }
@@ -1424,6 +1466,28 @@ void studio_blocks_relight(void) {
         if (sOwned[i].m != NULL) {
             relight_mesh(sOwned[i].m);
         }
+    }
+}
+
+// Makes a material cut-out (on = 1: its transparent texels are holes) or solid again (0), for the
+// blocks made from now on and every one already made. index: the material index (custom: 48..63).
+EMSCRIPTEN_KEEPALIVE
+void studio_material_cutout(s32 index, s32 on) {
+    s32 i;
+    if (index < 0 || index >= 64 || sMatCutout[index] == (on ? 1 : 0)) {
+        return;
+    }
+    sMatCutout[index] = on ? 1 : 0;
+    for (i = 0; i < sMeshCount; i++) {
+        mesh_apply_cutout(sMeshes[i]);
+    }
+    for (i = 0; i < OWNED_MAX; i++) {
+        if (sOwned[i].m != NULL) {
+            mesh_apply_cutout(sOwned[i].m);
+        }
+    }
+    for (i = 0; i < sGraveCount; i++) {
+        mesh_apply_cutout(sGrave[i].m);
     }
 }
 
