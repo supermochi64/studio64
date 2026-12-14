@@ -3,7 +3,7 @@
  "files": {
   "Makefile": {
    "orig": "613da2ca74939e6525d71b7edc17c3c8a69d24a852b0eaee2104d044b3afbf6f",
-   "sha256": "f3e8632531abd712d628a8ba20f000777f8935794a64f0981d832982a4d5ee5a",
+   "sha256": "20d72fee6e56476bf60d206a6b2dbaa88a4c68830593073792edb089d332f661",
    "hunks": [
     [
      138,
@@ -61,7 +61,7 @@
      909,
      1,
      [
-      "\t$(V)$(LD) -L $(BUILD_DIR) -T undefined_syms.txt -T $(BUILD_DIR)/$(LD_SCRIPT) -Map $(BUILD_DIR)/sm64.$(VERSION).map --no-check-sections --emit-relocs $(addprefix -R ,$(SEG_FILES)) -o $@ $(O_FILES) -lultra -lgoddard -lgcc"
+      "\t$(V)$(LD) -L $(BUILD_DIR) -T undefined_syms.txt -T $(BUILD_DIR)/$(LD_SCRIPT) -Map $(BUILD_DIR)/sm64.$(VERSION).map --no-check-sections --emit-relocs $(addprefix -R ,$(SEG_FILES)) -o $@ $(O_FILES) $(BUILD_DIR)/libultra.a $(BUILD_DIR)/libgoddard.a $(BUILD_DIR)/libgcc.a"
      ]
     ]
    ]
@@ -1430,13 +1430,68 @@
   },
   "tools/Makefile": {
    "orig": "63965bbdd0b4f7ddfdae51c3262298a2edb4d5b6e468bf579a5f667ee864b728",
-   "sha256": "6636b8c2f9b0f20bd097829169a4ed521c34d60ee7721384184e47a862eb8e2a",
+   "sha256": "809bad3c522f9fefd3ca4a6021f7c7f9ea5236cea97e189885b7456edfb05bbe",
    "hunks": [
+    [
+     3,
+     1,
+     [
+      "# Studio 64: w64devkit's uname says Windows_NT (armips needs the MinGW settings there too)",
+      "HOST_ENV := $(patsubst Windows_NT,MinGW,$(patsubst MINGW%,MinGW,$(HOST_ENV)))"
+     ]
+    ],
     [
      43,
      1,
      [
       "armips_CFLAGS  := -std=gnu++17 -include cstdint -fno-exceptions -fno-rtti -pipe"
+     ]
+    ]
+   ]
+  },
+  "tools/aiff_extract_codebook.c": {
+   "orig": "bc6c2ce9130b3ab763cc2478e8ce28b7fd8d24312022f6ab73695b22dac073c0",
+   "sha256": "8c86cd0fd0aa9038f86e7c77a2a709d5c19ae3ff18e8e75abbf612077e72d367",
+   "hunks": [
+    [
+     5,
+     0,
+     [
+      "#ifdef _WIN32",
+      "#include <process.h>",
+      "#endif"
+     ]
+    ],
+    [
+     170,
+     0,
+     [
+      "#ifdef _WIN32",
+      "        // Studio 64: Windows has no exec that replaces the process (execl starts tabledesign and",
+      "        // exits at once, with 0): wait for it and pass on its result",
+      "        fflush(stdout);",
+      "        return _spawnl(_P_WAIT, \"./tools/tabledesign.exe\", \"tabledesign\", \"-s\", \"1\", infilename, NULL) == 0 ? 0 : 1;",
+      "#else"
+     ]
+    ],
+    [
+     171,
+     0,
+     [
+      "#endif"
+     ]
+    ]
+   ]
+  },
+  "tools/audiofile/Makefile": {
+   "orig": "3e6e373aaef16d28e3bcaf9c0b60e5f2127c08e76f403ddaaa4a0e1a90a5b714",
+   "sha256": "0049caedeb6f35d1b645ea74185f16503755366ccfffd26a2d81ca0f2bc358e1",
+   "hunks": [
+    [
+     6,
+     1,
+     [
+      "\t$(CXX) -std=gnu++11 -O2 -I. -c $< -o $@"
      ]
     ]
    ]

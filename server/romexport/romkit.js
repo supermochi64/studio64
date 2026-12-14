@@ -35,10 +35,11 @@ const MIPS = {
   'win32-x64': ['gcc-toolchain-mips64-win64.zip', 'bd201c35afee4aceb9d2a80c6dc9d25eb2a4d426b1b26ef38e33881641b4d1d0'],
 };
 
-// the make variables of a build (also tools/romkit_dev.mjs)
+// the make variables of a build (also tools/romkit_dev.mjs); Python's path with forward slashes: the
+// Makefile runs it through sh, which takes the backslashes of a Windows path for escapes
 export function makeVars(mips, env, python) {
   const cpp = which('cpp', env.PATH) ? [] : [`CPP=${mips.prefix}cpp -U_LANGUAGE_C -ULANGUAGE_C`];
-  return ['VERSION=us', 'COMPILER=gcc', 'GRUCODE=f3dex2', 'COMPARE=0', `CROSS=${mips.prefix}`, ...cpp, ...(python ? [`PYTHON=${python}`] : [])];
+  return ['VERSION=us', 'COMPILER=gcc', 'GRUCODE=f3dex2', 'COMPARE=0', `CROSS=${mips.prefix}`, ...cpp, ...(python ? [`PYTHON=${python.replace(/\\/g, '/')}`] : [])];
 }
 export const pristineDir = () => path.join(KIT_DIR, `pristine-${UPSTREAM.commit.slice(0, 8)}`);
 export async function downloadDecomp(onStatus = () => {}) {
@@ -247,14 +248,18 @@ async function buildKit({ rom, onStatus = () => {}, onProgress = () => {}, onLin
   const jobs = String(Math.max(1, Math.min(os.cpus().length, 8)));
   const py = tc.python.pre?.length ? null : tc.python.cmd;
 
-  // the decomp's own tools, with this computer's C compiler (its Makefile names gcc); kept for
+  // the decomp's own tools, with this computer's C compiler (its Makefile names gcc); not the IDO
+  // recompilation: the kit builds with COMPILER=gcc, and it needs POSIX's sys/mman.h, which Windows
+  // does not have; kept for
   // the next version of the base ROM (they only change with the decomp)
   const toolsCache = path.join(KIT_DIR, `tools-${crypto.createHash('sha1').update(JSON.stringify([UPSTREAM, Object.entries(PATCHES.files).filter(([rel]) => rel.startsWith('tools/'))])).digest('hex').slice(0, 12)}`);
   if (fs.existsSync(path.join(toolsCache, '.studio64-ok'))) fs.cpSync(toolsCache, path.join(tree, 'tools'), { recursive: true, preserveTimestamps: true });
   onStatus('Building the decompilation\'s tools');
-  const toolVars = [tc.env.CC ? `CC=${tc.env.CC}` : null, tc.env.CXX ? `CXX=${tc.env.CXX}` : null].filter(Boolean);
+  // (on Windows the Makefile's gcc and g++ are w64devkit's: CC on the command line would override its
+  // `armips: CC := $(CXX)` and link the C++ armips with gcc)
+  const toolVars = IS_WIN ? [] : [tc.env.CC ? `CC=${tc.env.CC}` : null, tc.env.CXX ? `CXX=${tc.env.CXX}` : null].filter(Boolean);
   let t = 0;
-  if (await runLines('make', ['-C', 'tools', `-j${jobs}`, ...toolVars], { cwd: tree, env, signal, onLine: (l) => { line(l); t++; onProgress(0.25 + 0.3 * Math.min(1, t / TOOLS_LINES)); } }) !== 0) {
+  if (await runLines('make', ['-C', 'tools', 'all-except-recomp', `-j${jobs}`, ...toolVars], { cwd: tree, env, signal, onLine: (l) => { line(l); t++; onProgress(0.25 + 0.3 * Math.min(1, t / TOOLS_LINES)); } }) !== 0) {
     fail('Could not build the decompilation\'s tools', 'Look at the log for the first error.');
   }
   if (!fs.existsSync(path.join(toolsCache, '.studio64-ok'))) {
