@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { ensureToolchain, toolchainEnv, buildEnv, download, extract, userCache, which, ToolError, PLATFORM } from '../../tools/lib/toolchain.mjs';
+import { ensureToolchain, toolchainEnv, buildEnv, download, extract, userCache, which, ToolError, PLATFORM, renameDir } from '../../tools/lib/toolchain.mjs';
 import { UPSTREAM, PATCHES, FILES, INFO_ROM, applyPatches } from './base.js';
 import { indexDecomp } from './decompindex.js';
 import { applyBps } from './bps.js';
@@ -130,12 +130,12 @@ export async function ensureMips({ onStatus = () => {}, onProgress = () => {} } 
     const tar = path.join(tmp, data.name);
     fs.writeFileSync(tar, data.bytes);
     extract(tar, path.join(tmp, 'x'), 0);
-    fs.renameSync(path.join(tmp, 'x', 'opt', 'libdragon'), dir);
+    renameDir(path.join(tmp, 'x', 'opt', 'libdragon'), dir);
   } else {
     extract(file, path.join(tmp, 'x'), 0);
     const gcc = findFile(path.join(tmp, 'x'), 'mips64-elf-gcc.exe');
     if (!gcc) throw new ToolError('The N64 compiler download has no compiler in it', name, 'Press Try again.');
-    fs.renameSync(path.dirname(path.dirname(gcc)), dir);
+    renameDir(path.dirname(path.dirname(gcc)), dir);
   }
   fs.rmSync(tmp, { recursive: true, force: true });
   const got = mipsIn(dir);
