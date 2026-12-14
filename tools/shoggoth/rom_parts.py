@@ -57,16 +57,16 @@ def main():
             src = '// Made by tools/shoggoth/rom_parts.py from the game\'s data - do not edit.\n' + V.build_dl(r, van)
             p = os.path.join(d, name + '.inc.c')
             if not os.path.exists(p) or open(p).read() != src:
-                open(p, 'w').write(src)
+                open(p, 'w', newline='\n').write(src)
             n += 1
         for name, r in rec['textures'].items():
             src = V.c_bytes(V.build_texture(r, van))
             p = os.path.join(d, name + '.inc.c')
             if not os.path.exists(p) or open(p).read() != src:
-                open(p, 'w').write(src)
+                open(p, 'w', newline='\n').write(src)
             n += 1
     os.makedirs(OUT, exist_ok=True)
-    open(stamp, 'w').write(sig + '\n')
+    open(stamp, 'w', newline='\n').write(sig + '\n')
     print('[rom_parts] %d pieces made from the game\'s data (%s)' % (n, os.path.relpath(OUT, V.ROOT)))
 
 

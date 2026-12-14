@@ -55,7 +55,10 @@ const TOOLS_LINES = 270;  // and of its tools
 
 /** The base ROM's version: changes whenever the source or Studio 64's changes do. */
 export function kitVersion() {
-  return crypto.createHash('sha1').update(JSON.stringify([UPSTREAM, PATCHES, FILES, 'us', 'gcc', 'f3dex2'])).digest('hex').slice(0, 12);
+  // (the files by name: the folders are walked in the order the file system lists them, which is
+  // alphabetical on Windows and macOS but not on Linux)
+  const files = Object.fromEntries(Object.entries(FILES).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  return crypto.createHash('sha1').update(JSON.stringify([UPSTREAM, PATCHES, files, 'us', 'gcc', 'f3dex2'])).digest('hex').slice(0, 12);
 }
 const kitPath = () => path.join(KIT_DIR, kitVersion());
 

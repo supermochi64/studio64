@@ -73,7 +73,8 @@ export const DIR_MAGIC = 0x53363456; // "S64V"
 export function overlaySources(transform) {
   const files = {};
   const add = (rel) => {
-    const text = fs.readFileSync(path.join(ENGINE, rel), 'utf8');
+    // (LF line ends on every computer: Python writes the romgen/ files with CRLF on Windows)
+    const text = fs.readFileSync(path.join(ENGINE, rel), 'utf8').replace(/\r\n?/g, '\n');
     files[`src/studio/${rel}`] = /\.inc\.c$|\.h$/.test(rel) && text.length > 200000 ? text : transform(text);
   };
   for (const ov of available()) {
