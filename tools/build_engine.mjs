@@ -156,6 +156,17 @@ const JOBS = Number(process.env.STUDIO_JOBS) || Math.max(1, Math.min(cores, byMe
 // absolute path with a space ("Studio 64") would break it
 if (!which('make', env[Object.keys(env).find((k) => k.toUpperCase() === 'PATH')])) fail('make was not found');
 await ensureSdlPort();
+// emcc on Windows writes the dependency files with backslashes (build\us_web\bin\bbh_skybox.c), and
+// no make rule matches such a name: when make has deleted a generated source as an intermediate (the
+// skyboxes), the next build stopped with "No rule to make target". Forward slashes, as everywhere else.
+if (process.platform === 'win32' && fs.existsSync(BUILD)) {
+  for (const f of fs.readdirSync(BUILD, { recursive: true })) {
+    if (!f.endsWith('.d')) continue;
+    const p = path.join(BUILD, f), text = fs.readFileSync(p, 'utf8');
+    const fixed = text.replace(/\\(?=\S)/g, '/'); // a backslash before a space or a line end stays
+    if (fixed !== text) fs.writeFileSync(p, fixed);
+  }
+}
 say(`make TARGET_WEB=1 VERSION=us -j${JOBS}`);
 if (await run('make', ['TARGET_WEB=1', 'VERSION=us', `-j${JOBS}`], { cwd: ENGINE, env }) !== 0) fail('make failed');
 

@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { ensureToolchain, toolchainEnv, buildEnv, download, extract, userCache, which, ToolError, PLATFORM } from '../../tools/lib/toolchain.mjs';
+import { ensureToolchain, toolchainEnv, buildEnv, download, extract, userCache, which, ToolError, PLATFORM, renameDir } from '../../tools/lib/toolchain.mjs';
 import { UPSTREAM, PATCHES, FILES, INFO_ROM, applyPatches } from './base.js';
 import { indexDecomp } from './decompindex.js';
 import { applyBps } from './bps.js';
@@ -35,10 +35,11 @@ const MIPS = {
   'win32-x64': ['gcc-toolchain-mips64-win64.zip', 'bd201c35afee4aceb9d2a80c6dc9d25eb2a4d426b1b26ef38e33881641b4d1d0'],
 };
 
-// the make variables of a build (also tools/romkit_dev.mjs)
+// the make variables of a build (also tools/romkit_dev.mjs); Python's path with forward slashes: the
+// Makefile runs it through sh, which takes the backslashes of a Windows path for escapes
 export function makeVars(mips, env, python) {
   const cpp = which('cpp', env.PATH) ? [] : [`CPP=${mips.prefix}cpp -U_LANGUAGE_C -ULANGUAGE_C`];
-  return ['VERSION=us', 'COMPILER=gcc', 'GRUCODE=f3dex2', 'COMPARE=0', `CROSS=${mips.prefix}`, ...cpp, ...(python ? [`PYTHON=${python}`] : [])];
+  return ['VERSION=us', 'COMPILER=gcc', 'GRUCODE=f3dex2', 'COMPARE=0', `CROSS=${mips.prefix}`, ...cpp, ...(python ? [`PYTHON=${python.replace(/\\/g, '/')}`] : [])];
 }
 export const pristineDir = () => path.join(KIT_DIR, `pristine-${UPSTREAM.commit.slice(0, 8)}`);
 export async function downloadDecomp(onStatus = () => {}) {
@@ -55,7 +56,10 @@ const TOOLS_LINES = 270;  // and of its tools
 
 /** The base ROM's version: changes whenever the source or Studio 64's changes do. */
 export function kitVersion() {
-  return crypto.createHash('sha1').update(JSON.stringify([UPSTREAM, PATCHES, FILES, 'us', 'gcc', 'f3dex2'])).digest('hex').slice(0, 12);
+  // (the files by name: the folders are walked in the order the file system lists them, which is
+  // alphabetical on Windows and macOS but not on Linux)
+  const files = Object.fromEntries(Object.entries(FILES).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  return crypto.createHash('sha1').update(JSON.stringify([UPSTREAM, PATCHES, files, 'us', 'gcc', 'f3dex2'])).digest('hex').slice(0, 12);
 }
 const kitPath = () => path.join(KIT_DIR, kitVersion());
 
@@ -127,12 +131,12 @@ export async function ensureMips({ onStatus = () => {}, onProgress = () => {} } 
     const tar = path.join(tmp, data.name);
     fs.writeFileSync(tar, data.bytes);
     extract(tar, path.join(tmp, 'x'), 0);
-    fs.renameSync(path.join(tmp, 'x', 'opt', 'libdragon'), dir);
+    renameDir(path.join(tmp, 'x', 'opt', 'libdragon'), dir);
   } else {
     extract(file, path.join(tmp, 'x'), 0);
     const gcc = findFile(path.join(tmp, 'x'), 'mips64-elf-gcc.exe');
     if (!gcc) throw new ToolError('The N64 compiler download has no compiler in it', name, 'Press Try again.');
-    fs.renameSync(path.dirname(path.dirname(gcc)), dir);
+    renameDir(path.dirname(path.dirname(gcc)), dir);
   }
   fs.rmSync(tmp, { recursive: true, force: true });
   const got = mipsIn(dir);
@@ -244,14 +248,18 @@ async function buildKit({ rom, onStatus = () => {}, onProgress = () => {}, onLin
   const jobs = String(Math.max(1, Math.min(os.cpus().length, 8)));
   const py = tc.python.pre?.length ? null : tc.python.cmd;
 
-  // the decomp's own tools, with this computer's C compiler (its Makefile names gcc); kept for
+  // the decomp's own tools, with this computer's C compiler (its Makefile names gcc); not the IDO
+  // recompilation: the kit builds with COMPILER=gcc, and it needs POSIX's sys/mman.h, which Windows
+  // does not have; kept for
   // the next version of the base ROM (they only change with the decomp)
   const toolsCache = path.join(KIT_DIR, `tools-${crypto.createHash('sha1').update(JSON.stringify([UPSTREAM, Object.entries(PATCHES.files).filter(([rel]) => rel.startsWith('tools/'))])).digest('hex').slice(0, 12)}`);
   if (fs.existsSync(path.join(toolsCache, '.studio64-ok'))) fs.cpSync(toolsCache, path.join(tree, 'tools'), { recursive: true, preserveTimestamps: true });
   onStatus('Building the decompilation\'s tools');
-  const toolVars = [tc.env.CC ? `CC=${tc.env.CC}` : null, tc.env.CXX ? `CXX=${tc.env.CXX}` : null].filter(Boolean);
+  // (on Windows the Makefile's gcc and g++ are w64devkit's: CC on the command line would override its
+  // `armips: CC := $(CXX)` and link the C++ armips with gcc)
+  const toolVars = IS_WIN ? [] : [tc.env.CC ? `CC=${tc.env.CC}` : null, tc.env.CXX ? `CXX=${tc.env.CXX}` : null].filter(Boolean);
   let t = 0;
-  if (await runLines('make', ['-C', 'tools', `-j${jobs}`, ...toolVars], { cwd: tree, env, signal, onLine: (l) => { line(l); t++; onProgress(0.25 + 0.3 * Math.min(1, t / TOOLS_LINES)); } }) !== 0) {
+  if (await runLines('make', ['-C', 'tools', 'all-except-recomp', `-j${jobs}`, ...toolVars], { cwd: tree, env, signal, onLine: (l) => { line(l); t++; onProgress(0.25 + 0.3 * Math.min(1, t / TOOLS_LINES)); } }) !== 0) {
     fail('Could not build the decompilation\'s tools', 'Look at the log for the first error.');
   }
   if (!fs.existsSync(path.join(toolsCache, '.studio64-ok'))) {
